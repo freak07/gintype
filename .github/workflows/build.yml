@@ -1,0 +1,174 @@
+name: Build
+
+# Builds the patch bundle (.mpp) on every push and on demand.
+# Run it manually ("Run workflow") with a Gboard APK source to also get a patched APK.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      gboard_apk:
+        description: >-
+          Optional. Gboard APK/APKM/XAPK to patch: either a direct download URL, or the tag
+          name of a (draft) release in this repo that has the file attached as an asset.
+        required: false
+        default: ''
+      app_name:
+        description: Launcher name of the side-by-side patched keyboard
+        required: false
+        default: 'GinType'
+      force:
+        description: Bypass the Gboard version check (unsupported Gboard versions may break)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    name: Build patches
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build patch bundle
+        env:
+          GITHUB_ACTOR: ${{ github.repository_owner }}
+          # A classic PAT with read:packages, stored as the MORPHE_PACKAGES_TOKEN secret.
+          GITHUB_TOKEN: ${{ secrets.MORPHE_PACKAGES_TOKEN || github.token }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :patches:buildAndroid --stacktrace
+
+      - name: Upload patch bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: gintype-patches-mpp
+          path: |
+            patches/build/libs/patches-*.mpp
+            !patches/build/libs/*-sources.mpp
+            !patches/build/libs/*-javadoc.mpp
+          if-no-files-found: error
+
+      - name: Run patch tests
+        env:
+          GITHUB_ACTOR: ${{ github.repository_owner }}
+          GITHUB_TOKEN: ${{ secrets.MORPHE_PACKAGES_TOKEN || github.token }}
+        run: ./gradlew :patches:test
+
+  patch:
+    name: Patch Gboard
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.gboard_apk != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      KEYSTORE_PROVIDED: ${{ secrets.GINTYPE_KEYSTORE_B64 != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download patch bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: gintype-patches-mpp
+          path: bundle
+
+      - name: Download Morphe CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tools
+          gh release download -R MorpheApp/morphe-cli --pattern '*-all.jar' -D tools
+          mv tools/*-all.jar tools/morphe-cli.jar
+
+      - name: Download Gboard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.gboard_apk }}
+        run: |
+          mkdir -p input
+          if [[ "$SOURCE" == http://* || "$SOURCE" == https://* ]]; then
+            name="$(basename "${SOURCE%%\?*}")"
+            case "$name" in *.apk|*.apkm|*.xapk|*.apks) ;; *) name="gboard.apk" ;; esac
+            curl -fL --retry 3 -o "input/$name" "$SOURCE"
+          else
+            gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D input \
+              --pattern '*.apk' --pattern '*.apkm' --pattern '*.xapk' --pattern '*.apks'
+          fi
+          ls -la input
+          count="$(find input -maxdepth 1 -type f | wc -l)"
+          if [[ "$count" -ne 1 ]]; then
+            echo "::error::Expected exactly one Gboard file, found $count"
+            exit 1
+          fi
+
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.GINTYPE_KEYSTORE_B64 }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            echo "$KEYSTORE_B64" | base64 -d > gintype.keystore
+            echo "Using keystore from the GINTYPE_KEYSTORE_B64 secret."
+          else
+            echo "::warning::No GINTYPE_KEYSTORE_B64 secret: a new signing key is generated, so this APK cannot update a previously installed build (uninstall first). Save the uploaded keystore as the secret to keep the same key."
+          fi
+
+      - name: Patch
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          input="$(find input -maxdepth 1 -type f | head -n 1)"
+          mpp="$(find bundle -name 'patches-*.mpp' | head -n 1)"
+          args=(
+            --patches="$mpp"
+            --exclusive
+            -e "Thicc Top Bar"
+            -e "MultiGlide"
+            -e "Typing Effects"
+            -e "Custom Hold Popups"
+            -e "Package Rename"
+            "-Oapp_display_name=${APP_NAME:-GinType}"
+            --keystore=gintype.keystore
+          )
+          if [[ "$FORCE" == "true" ]]; then args+=(--force); fi
+          java -jar tools/morphe-cli.jar patch "${args[@]}" -o gintype-patched.apk "$input"
+
+      - name: Upload patched APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gintype-patched-apk
+          path: gintype-patched.apk
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload generated keystore
+        if: env.KEYSTORE_PROVIDED != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gintype-keystore-SAVE-AS-SECRET
+          path: gintype.keystore
+          retention-days: 1
+          if-no-files-found: ignore
