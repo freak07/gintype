@@ -766,6 +766,13 @@ final class MultiGlideWordSession {
     int restingDroppedThisSession = 0;
     int lastPromotedPassiveCount = 0;
     boolean stockSwipeAutospacePending = false;
+    /**
+     * True while the current stroke's fingers are down after MultiGlide committed the
+     * Gboard-style leading space on its ACTION_DOWN. That edit makes Gboard reset its gesture
+     * handler (B()) moments later; on a plain single-finger stroke this would wipe Gboard's
+     * gesture state mid-swipe and turn a short swipe ("das") into a tap on its first key ("d").
+     */
+    boolean leadingSpaceCommittedThisStroke = false;
 
     static final class LastCommittedWordUndo {
         final String expectedSnapshot;
@@ -804,6 +811,7 @@ final class MultiGlideWordSession {
         observedShouldStartGestureThisStroke = false;
         stockGestureStartedThisStroke = false;
         restingDroppedThisSession = 0;
+        leadingSpaceCommittedThisStroke = false;
     }
 
     /**
@@ -1167,6 +1175,7 @@ final class MultiGlideWordSession {
         if (!downOnModifier || !snapshotUnchanged) {
             pendingLeadingSpaceBeforeNextWord = false;
         }
+        boolean committedLeadingSpace = false;
         if (armedLeadingSpace
                 && downOnLetter
                 && !isWordContinuing
@@ -1178,6 +1187,7 @@ final class MultiGlideWordSession {
                 && !snapshotNow.isEmpty()
                 && Character.isLetterOrDigit(snapshotNow.charAt(snapshotNow.length() - 1))) {
             editor.commitText(" ");
+            committedLeadingSpace = true;
             snapshotNow = editor.readTextBeforeCursorSnapshot();
             if (snapshotNow != null) {
                 lastObservedTextBeforeCursor = snapshotNow;
@@ -1185,6 +1195,7 @@ final class MultiGlideWordSession {
         }
 
         resetGestureState();
+        leadingSpaceCommittedThisStroke = committedLeadingSpace;
 
         boolean downOnBackspace = !downOnLetter && activePointers.isEmpty() && geometry.isBackspaceKeyAt(x, y);
         boolean canHandleBackspace = downOnBackspace
@@ -2266,7 +2277,8 @@ final class MultiGlideWordSession {
 
     boolean shouldInterceptGestureReset() {
         boolean protect = !activePointers.isEmpty()
-                && (sawMultiTouch || multiGlideTakeoverActive || multiGlideWordActive);
+                && (sawMultiTouch || multiGlideTakeoverActive || multiGlideWordActive
+                        || leadingSpaceCommittedThisStroke);
         if (!protect) {
             resetGestureState();
             return false;

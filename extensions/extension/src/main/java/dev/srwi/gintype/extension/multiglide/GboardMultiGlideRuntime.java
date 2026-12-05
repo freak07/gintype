@@ -952,7 +952,13 @@ public final class GboardMultiGlideRuntime {
             HandlerSession session = SESSIONS.get(handler);
             if (session == null) return false;
             if (session.core.shouldInterceptGestureReset()) {
-                ensureGestureHandlerOwnsDispatcher(handler);
+                if (session.core.isControlled()) {
+                    ensureGestureHandlerOwnsDispatcher(handler);
+                } else if (Log.isLoggable(TAG, Log.DEBUG)) {
+                    // Plain single-finger stroke protected only because of our own leading-space
+                    // edit: keep Gboard's stock pipeline in charge of the stroke.
+                    Log.d(TAG, "Blocked gesture reset caused by leading-space edit during stroke");
+                }
                 return true;
             }
             return false;

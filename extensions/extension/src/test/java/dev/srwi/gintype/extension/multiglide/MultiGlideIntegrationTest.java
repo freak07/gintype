@@ -1636,6 +1636,39 @@ public class MultiGlideIntegrationTest {
         assertEquals("hallo w", editor.text());
     }
 
+    @Test
+    public void leadingSpaceEditDoesNotResetStockGestureMidStroke() {
+        SettingsSnapshot gboardStyle = new SettingsSnapshot(true, true, 300, 150, true, true);
+        DecodePort decoder = (tokens, prevWord) -> Collections.emptyList();
+
+        // Confirmed single-finger stock swipe arms the Gboard-style leading space.
+        KeySpec h = key('h');
+        KeySpec o = key('o');
+        session.onActionDown(0, h.centerX, h.centerY, 1000L, gboardStyle, editor, callbacks);
+        session.activePointers.get(0).addPoint(o.centerX, o.centerY, 1080L, session.geometry);
+        assertTrue(session.shouldStartGesture(true, true, false));
+        session.onActionUp(1100L, gboardStyle, editor, decoder, callbacks);
+        editor.stockType("hallo");
+        session.finalizeStockSwipeAutospace(true, true, editor, callbacks);
+        assertTrue(session.pendingLeadingSpaceBeforeNextWord);
+
+        // Next short single-finger swipe ("das"): MultiGlide commits " " on ACTION_DOWN, and
+        // the resulting Gboard B() reset must not wipe the stock gesture while the finger is down.
+        KeySpec d = key('d');
+        session.onActionDown(0, d.centerX, d.centerY, 1500L, gboardStyle, editor, callbacks);
+        assertEquals("hallo ", editor.text());
+        assertFalse("Plain stock stroke must stay uncontrolled", session.isControlled());
+        assertTrue(session.shouldInterceptGestureReset());
+        assertFalse(session.shouldInterceptGestureDispatch());
+
+        session.onActionUp(1600L, gboardStyle, editor, decoder, callbacks);
+        assertFalse("No protection once all fingers are up", session.shouldInterceptGestureReset());
+
+        // A stroke without a leading-space edit keeps stock reset behavior.
+        session.onActionDown(0, d.centerX, d.centerY, 3000L, gboardStyle, editor, callbacks);
+        assertFalse(session.shouldInterceptGestureReset());
+    }
+
     private boolean performBackspaceTap(
             long downMs,
             SettingsSnapshot settings,
