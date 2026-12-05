@@ -955,9 +955,8 @@ public final class GboardMultiGlideRuntime {
                 if (session.core.isControlled()) {
                     ensureGestureHandlerOwnsDispatcher(handler);
                 } else if (Log.isLoggable(TAG, Log.DEBUG)) {
-                    // Plain single-finger stroke protected only because of our own leading-space
-                    // edit: keep Gboard's stock pipeline in charge of the stroke.
-                    Log.d(TAG, "Blocked gesture reset caused by leading-space edit during stroke");
+                    // Plain single-finger stroke: keep Gboard's stock pipeline in charge.
+                    Log.d(TAG, "Blocked mid-stroke gesture reset on single-finger stroke");
                 }
                 return true;
             }
@@ -2048,7 +2047,8 @@ public final class GboardMultiGlideRuntime {
                         passiveBufferSize,
                         restingDropped,
                         baseline,
-                        completedTokens);
+                        completedTokens,
+                        session.core.lastStrokeHookDiagnostics);
             }
         };
     }

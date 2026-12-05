@@ -114,6 +114,27 @@ public final class GboardMultiGlideTraceLogger {
             String baselineBeforeText,
             List<MultiGlideInputToken> tokens
     ) {
+        logSkippedGesture(context, geometry, fromNativeLayout, kbWidth, kbHeight, lang, reason,
+                hasSwipe, sawMultiTouch, passiveBufferSize, restingDropped, baselineBeforeText,
+                tokens, null);
+    }
+
+    public static void logSkippedGesture(
+            Context context,
+            MultiGlideGeometry geometry,
+            boolean fromNativeLayout,
+            int kbWidth,
+            int kbHeight,
+            String lang,
+            String reason,
+            boolean hasSwipe,
+            boolean sawMultiTouch,
+            int passiveBufferSize,
+            int restingDropped,
+            String baselineBeforeText,
+            List<MultiGlideInputToken> tokens,
+            String hookDiagnostics
+    ) {
         if (!isEnabled(context)) return;
         int geomHash = ensureGeometryLogged(context, geometry, fromNativeLayout, kbWidth, kbHeight, lang);
         StringBuilder sb = new StringBuilder(512);
@@ -131,6 +152,10 @@ public final class GboardMultiGlideTraceLogger {
         appendJsonString(sb, tail(baselineBeforeText, MAX_BASELINE_TAIL));
         sb.append(",\"tokens\":");
         appendTokensArray(sb, tokens);
+        if (hookDiagnostics != null) {
+            sb.append(",\"hooks\":");
+            appendJsonString(sb, hookDiagnostics);
+        }
         sb.append('}');
         emitLine(context, sb.toString());
     }

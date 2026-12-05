@@ -1669,6 +1669,50 @@ public class MultiGlideIntegrationTest {
         assertFalse(session.shouldInterceptGestureReset());
     }
 
+    @Test
+    public void clearSingleFingerSwipeAfterConfirmedSwipeForcesStockGestureStart() {
+        SettingsSnapshot gboardStyle = new SettingsSnapshot(true, true, 300, 150, true, true);
+        DecodePort decoder = (tokens, prevWord) -> Collections.emptyList();
+
+        // "du": confirmed swipe establishes swipe context.
+        KeySpec dKey = key('d');
+        KeySpec uKey = key('u');
+        session.onActionDown(0, dKey.centerX, dKey.centerY, 1000L, gboardStyle, editor, callbacks);
+        session.activePointers.get(0).addPoint(uKey.centerX, uKey.centerY, 1080L, session.geometry);
+        assertTrue(session.shouldStartGesture(true, true, false));
+        session.onActionUp(1100L, gboardStyle, editor, decoder, callbacks);
+        editor.stockType("du");
+        assertTrue(session.lastStrokeWasSwipe);
+
+        // "gut" with one finger: stock Gboard declines to start the gesture.
+        KeySpec gKey = key('g');
+        session.onActionDown(0, gKey.centerX, gKey.centerY, 1400L, gboardStyle, editor, callbacks);
+        assertFalse("Reset during stroke setup stays stock", session.shouldInterceptGestureReset());
+        // The stock reset above cleared tracking like it does in Gboard; re-register the finger.
+        session.onActionDown(0, gKey.centerX, gKey.centerY, 1400L, gboardStyle, editor, callbacks);
+        session.activePointers.get(0).addPoint(uKey.centerX, uKey.centerY, 1440L, session.geometry);
+        assertTrue("Mid-stroke reset must not wipe the swipe", session.shouldInterceptGestureReset());
+        assertTrue("Clear swipe in swipe context must start the stock gesture",
+                session.shouldStartGesture(true, false, false));
+        assertFalse(session.isControlled());
+        assertFalse("Stock Gboard still decodes the forced gesture",
+                session.shouldInterceptGestureDispatch());
+        assertTrue(session.forcedStockGestureStartThisStroke);
+        session.onActionUp(1500L, gboardStyle, editor, decoder, callbacks);
+        assertTrue(session.lastStrokeWasSwipe);
+    }
+
+    @Test
+    public void singleFingerSlideWithoutSwipeContextIsNotForced() {
+        SettingsSnapshot gboardStyle = new SettingsSnapshot(true, true, 300, 150, true, true);
+        KeySpec gKey = key('g');
+        KeySpec uKey = key('u');
+        session.onActionDown(0, gKey.centerX, gKey.centerY, 1000L, gboardStyle, editor, callbacks);
+        session.activePointers.get(0).addPoint(uKey.centerX, uKey.centerY, 1040L, session.geometry);
+        assertFalse(session.shouldStartGesture(true, false, false));
+        assertFalse(session.forcedStockGestureStartThisStroke);
+    }
+
     private boolean performBackspaceTap(
             long downMs,
             SettingsSnapshot settings,

@@ -774,6 +774,26 @@ final class MultiGlideWordSession {
      */
     boolean leadingSpaceCommittedThisStroke = false;
 
+    /**
+     * Window after a confirmed swipe in which a clear single-finger swipe that stock Gboard
+     * declines to start is started anyway (see {@link #shouldForceStockGestureStart()}).
+     */
+    static final long SWIPE_CONTEXT_WINDOW_MS = 2500L;
+    /** Net travel (in key widths) a single finger needs before a forced stock gesture start. */
+    static final float FORCED_STOCK_START_MIN_TRAVEL_KW = 0.8f;
+    /** True when the most recent letter-area stroke was a confirmed swipe. */
+    boolean lastStrokeWasSwipe = false;
+    long lastSwipeUpTimeMs = 0L;
+
+    // Per-stroke diagnostics for the trace log. Cleared on ACTION_DOWN only, because an
+    // unprotected Gboard reset runs resetGestureState() mid-stroke.
+    boolean forcedStockGestureStartThisStroke = false;
+    int gestureResetsBlockedThisStroke = 0;
+    int gestureResetsAllowedThisStroke = 0;
+    boolean leadingSpaceCommittedDiag = false;
+    /** Hook diagnostics of the last skipped stroke, read by the trace logger. */
+    String lastStrokeHookDiagnostics = null;
+
     static final class LastCommittedWordUndo {
         final String expectedSnapshot;
         final int deleteCharCount;
@@ -1196,6 +1216,10 @@ final class MultiGlideWordSession {
 
         resetGestureState();
         leadingSpaceCommittedThisStroke = committedLeadingSpace;
+        leadingSpaceCommittedDiag = committedLeadingSpace;
+        forcedStockGestureStartThisStroke = false;
+        gestureResetsBlockedThisStroke = 0;
+        gestureResetsAllowedThisStroke = 0;
 
         boolean downOnBackspace = !downOnLetter && activePointers.isEmpty() && geometry.isBackspaceKeyAt(x, y);
         boolean canHandleBackspace = downOnBackspace
@@ -1402,6 +1426,18 @@ final class MultiGlideWordSession {
         lastTouchUpTimeMs = eventTimeMs;
 
         boolean hasSwipe = anySwipeThisSession || containsSwipeToken(completedTokens) || containsSwipeToken(wordTokens);
+
+        if (lastDownOnLetterArea) {
+            // Only swipes Gboard (or MultiGlide) actually treated as swipes count as context,
+            // so tap jitter never enables the forced stock start.
+            lastStrokeWasSwipe = hasSwipe
+                    && (isMultiGlideGesture
+                            || !observedShouldStartGestureThisStroke
+                            || stockGestureStartedThisStroke);
+            if (lastStrokeWasSwipe) {
+                lastSwipeUpTimeMs = eventTimeMs;
+            }
+        }
 
         if (isMultiGlideGesture && !hasSwipe && callbacks != null) {
             callbacks.onClearTrailManagerActive();
@@ -1697,7 +1733,8 @@ final class MultiGlideWordSession {
         }
 
         if (callbacks != null && (hasSwipe || strokeHadMultiTouch || restingDropped > 0
-                || !passiveTapBuffer.tokens.isEmpty())) {
+                || !passiveTapBuffer.tokens.isEmpty() || gestureResetsAllowedThisStroke > 0)) {
+            lastStrokeHookDiagnostics = strokeHookDiagnostics();
             String reason = !hasSwipe
                     ? (strokeHadMultiTouch ? "rollover_no_swipe" : "tap_only")
                     : "single_touch_swipe";
@@ -2215,7 +2252,40 @@ final class MultiGlideWordSession {
             multiGlideTakeoverActive = true;
             return true;
         }
+        if (!multiGlideControlled && shouldForceStockGestureStart()) {
+            // Start Gboard's own gesture (no MultiGlide takeover): stock still decodes it.
+            stockGestureStartedThisStroke = true;
+            forcedStockGestureStartThisStroke = true;
+            return true;
+        }
         return false;
+    }
+
+    /**
+     * True for a clear single-finger swipe made shortly after a confirmed swipe, which stock
+     * Gboard nevertheless declined to start (it then types the key under the finger on release,
+     * e.g. "gut" -> "t").
+     */
+    boolean shouldForceStockGestureStart() {
+        if (!lastStrokeWasSwipe || activePointers.size() != 1) return false;
+        if (geometry == null || !geometry.isValid() || geometry.keyWidthPx <= 0f) return false;
+        PointerTrack track = activePointers.values().iterator().next();
+        if (!track.startedOnLetter || track.startKeyChar == '\0') return false;
+        if (track.startTimeMs - lastSwipeUpTimeMs > SWIPE_CONTEXT_WINDOW_MS) return false;
+        float minTravel = geometry.keyWidthPx * FORCED_STOCK_START_MIN_TRAVEL_KW;
+        if (track.maxDispSqPx < minTravel * minTravel) return false;
+        KeySpec now = geometry.nearestLetterKey(track.lastX, track.lastY);
+        return now != null && now.character != track.startKeyChar;
+    }
+
+    private String strokeHookDiagnostics() {
+        return "obs=" + (observedShouldStartGestureThisStroke ? 1 : 0)
+                + ",stock=" + (stockGestureStartedThisStroke ? 1 : 0)
+                + ",forced=" + (forcedStockGestureStartThisStroke ? 1 : 0)
+                + ",resetBlocked=" + gestureResetsBlockedThisStroke
+                + ",resetAllowed=" + gestureResetsAllowedThisStroke
+                + ",lead=" + (leadingSpaceCommittedDiag ? 1 : 0)
+                + ",ctx=" + (lastStrokeWasSwipe ? 1 : 0);
     }
 
     boolean isControlled() {
@@ -2278,12 +2348,32 @@ final class MultiGlideWordSession {
     boolean shouldInterceptGestureReset() {
         boolean protect = !activePointers.isEmpty()
                 && (sawMultiTouch || multiGlideTakeoverActive || multiGlideWordActive
-                        || leadingSpaceCommittedThisStroke);
+                        || leadingSpaceCommittedThisStroke
+                        || hasMovedLetterPointer());
         if (!protect) {
+            if (!activePointers.isEmpty()) {
+                gestureResetsAllowedThisStroke++;
+            }
             resetGestureState();
             return false;
         }
+        gestureResetsBlockedThisStroke++;
         return true;
+    }
+
+    /**
+     * A finger that started on a letter has already moved. Gboard resets its gesture handler
+     * mid-stroke when the text changes underneath it (our own edits, a late selection update
+     * from the app); letting that through wipes the swipe and the release types a single key.
+     * Resets before the first move (stroke setup) are left alone.
+     */
+    private boolean hasMovedLetterPointer() {
+        for (PointerTrack t : activePointers.values()) {
+            if (t.startedOnLetter && t.points.size() >= 2) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- Pure text & prefix helpers ----
