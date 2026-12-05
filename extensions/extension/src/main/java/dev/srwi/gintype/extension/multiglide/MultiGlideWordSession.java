@@ -781,6 +781,15 @@ final class MultiGlideWordSession {
     static final long SWIPE_CONTEXT_WINDOW_MS = 2500L;
     /** Net travel (in key widths) a single finger needs before a forced stock gesture start. */
     static final float FORCED_STOCK_START_MIN_TRAVEL_KW = 0.8f;
+    /** Stricter travel required when the previous stroke was not a swipe (e.g. after taps). */
+    static final float FORCED_STOCK_START_MIN_TRAVEL_NO_CONTEXT_KW = 1.0f;
+    /**
+     * The finger must start moving within this time of touching down. Holding first and then
+     * sliding is a long-press popup selection (e.g. umlauts), which must never become a swipe.
+     */
+    static final long FORCED_STOCK_START_MAX_MOVE_DELAY_MS = 250L;
+    /** Movement (in key widths) that counts as the finger having started to move. */
+    static final float FORCED_STOCK_START_FIRST_MOVE_KW = 0.3f;
     /** True when the most recent letter-area stroke was a confirmed swipe. */
     boolean lastStrokeWasSwipe = false;
     long lastSwipeUpTimeMs = 0L;
@@ -791,6 +800,8 @@ final class MultiGlideWordSession {
     int gestureResetsBlockedThisStroke = 0;
     int gestureResetsAllowedThisStroke = 0;
     boolean leadingSpaceCommittedDiag = false;
+    boolean swipeContextAtDownDiag = false;
+    boolean stockRefusedSwipeAsTapDiag = false;
     /** Hook diagnostics of the last skipped stroke, read by the trace logger. */
     String lastStrokeHookDiagnostics = null;
 
@@ -1217,6 +1228,8 @@ final class MultiGlideWordSession {
         resetGestureState();
         leadingSpaceCommittedThisStroke = committedLeadingSpace;
         leadingSpaceCommittedDiag = committedLeadingSpace;
+        swipeContextAtDownDiag = lastStrokeWasSwipe;
+        stockRefusedSwipeAsTapDiag = false;
         forcedStockGestureStartThisStroke = false;
         gestureResetsBlockedThisStroke = 0;
         gestureResetsAllowedThisStroke = 0;
@@ -1400,6 +1413,24 @@ final class MultiGlideWordSession {
                 || multiGlideTakeoverActive
                 || (multiGlideWordActive && !wordTokens.isEmpty());
         boolean anySwipeThisSession = false;
+
+        // Single-finger stroke Gboard saw and declined to treat as a swipe: Gboard typed it as a
+        // tap (thumb slides of 30-60px are common), so record it as a TAP. Otherwise it counts as
+        // a "swipe" here, which drops the letters tapped earlier in the word from the buffers and
+        // a following MultiGlide swipe is decoded without them ("ges" + slide-tap "c" + "hlafen").
+        boolean stockTreatedAsTap = !isMultiGlideGesture
+                && activePointers.size() == 1
+                && completedTokens.isEmpty()
+                && observedShouldStartGestureThisStroke
+                && !stockGestureStartedThisStroke;
+        if (stockTreatedAsTap) {
+            swipeThreshold = Float.MAX_VALUE;
+            for (PointerTrack track : activePointers.values()) {
+                if (track.startedOnLetter && track.isSwipe(multiGlideThresholdPx())) {
+                    stockRefusedSwipeAsTapDiag = true;
+                }
+            }
+        }
 
         for (PointerTrack track : activePointers.values()) {
             track.finished = true;
@@ -2267,15 +2298,37 @@ final class MultiGlideWordSession {
      * e.g. "gut" -> "t").
      */
     boolean shouldForceStockGestureStart() {
-        if (!lastStrokeWasSwipe || activePointers.size() != 1) return false;
+        if (activePointers.size() != 1) return false;
         if (geometry == null || !geometry.isValid() || geometry.keyWidthPx <= 0f) return false;
         PointerTrack track = activePointers.values().iterator().next();
         if (!track.startedOnLetter || track.startKeyChar == '\0') return false;
-        if (track.startTimeMs - lastSwipeUpTimeMs > SWIPE_CONTEXT_WINDOW_MS) return false;
-        float minTravel = geometry.keyWidthPx * FORCED_STOCK_START_MIN_TRAVEL_KW;
+        boolean swipeContext = lastStrokeWasSwipe
+                && track.startTimeMs - lastSwipeUpTimeMs <= SWIPE_CONTEXT_WINDOW_MS;
+        float kw = geometry.keyWidthPx;
+        float minTravel = kw * (swipeContext
+                ? FORCED_STOCK_START_MIN_TRAVEL_KW
+                : FORCED_STOCK_START_MIN_TRAVEL_NO_CONTEXT_KW);
         if (track.maxDispSqPx < minTravel * minTravel) return false;
+        long firstMove = firstMoveTimeMs(track, kw * FORCED_STOCK_START_FIRST_MOVE_KW);
+        if (firstMove < 0L || firstMove - track.startTimeMs > FORCED_STOCK_START_MAX_MOVE_DELAY_MS) {
+            return false;
+        }
         KeySpec now = geometry.nearestLetterKey(track.lastX, track.lastY);
         return now != null && now.character != track.startKeyChar;
+    }
+
+    /** Time the finger first got {@code distPx} away from where it touched down, or -1. */
+    private static long firstMoveTimeMs(PointerTrack track, float distPx) {
+        float limitSq = distPx * distPx;
+        for (int i = 0; i < track.points.size(); i++) {
+            TouchPoint p = track.points.get(i);
+            float dx = p.x - track.startX;
+            float dy = p.y - track.startY;
+            if (dx * dx + dy * dy >= limitSq) {
+                return p.timeMs;
+            }
+        }
+        return -1L;
     }
 
     private String strokeHookDiagnostics() {
@@ -2285,7 +2338,8 @@ final class MultiGlideWordSession {
                 + ",resetBlocked=" + gestureResetsBlockedThisStroke
                 + ",resetAllowed=" + gestureResetsAllowedThisStroke
                 + ",lead=" + (leadingSpaceCommittedDiag ? 1 : 0)
-                + ",ctx=" + (lastStrokeWasSwipe ? 1 : 0);
+                + ",ctx=" + (swipeContextAtDownDiag ? 1 : 0)
+                + ",asTap=" + (stockRefusedSwipeAsTapDiag ? 1 : 0);
     }
 
     boolean isControlled() {

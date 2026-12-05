@@ -1703,14 +1703,72 @@ public class MultiGlideIntegrationTest {
     }
 
     @Test
-    public void singleFingerSlideWithoutSwipeContextIsNotForced() {
+    public void clearSingleFingerSwipeAfterTapsForcesStockGestureStart() {
+        // "hab" tapped, then "gut" swiped with one finger: no swipe context, Gboard declines.
         SettingsSnapshot gboardStyle = new SettingsSnapshot(true, true, 300, 150, true, true);
         KeySpec gKey = key('g');
         KeySpec uKey = key('u');
         session.onActionDown(0, gKey.centerX, gKey.centerY, 1000L, gboardStyle, editor, callbacks);
-        session.activePointers.get(0).addPoint(uKey.centerX, uKey.centerY, 1040L, session.geometry);
+        assertFalse(session.lastStrokeWasSwipe);
+        session.activePointers.get(0).addPoint(
+                (gKey.centerX + uKey.centerX) / 2f, (gKey.centerY + uKey.centerY) / 2f,
+                1030L, session.geometry);
+        session.activePointers.get(0).addPoint(uKey.centerX, uKey.centerY, 1060L, session.geometry);
+        assertTrue(session.shouldStartGesture(true, false, false));
+        assertTrue(session.forcedStockGestureStartThisStroke);
+        assertFalse(session.shouldInterceptGestureDispatch());
+    }
+
+    @Test
+    public void shortSlideWithoutSwipeContextIsNotForced() {
+        SettingsSnapshot gboardStyle = new SettingsSnapshot(true, true, 300, 150, true, true);
+        KeySpec eKey = key('e');
+        KeySpec rKey = key('r');
+        // 0.9 key widths onto the neighbouring key, fast: below the no-context threshold.
+        float x = eKey.centerX + (rKey.centerX - eKey.centerX) * 0.9f;
+        session.onActionDown(0, eKey.centerX, eKey.centerY, 1000L, gboardStyle, editor, callbacks);
+        session.activePointers.get(0).addPoint(x, eKey.centerY, 1040L, session.geometry);
         assertFalse(session.shouldStartGesture(true, false, false));
         assertFalse(session.forcedStockGestureStartThisStroke);
+    }
+
+    @Test
+    public void longPressThenSlideToPopupIsNeverForced() {
+        // Hold "a" for the umlaut popup, then slide: must stay a popup selection.
+        SettingsSnapshot gboardStyle = new SettingsSnapshot(true, true, 300, 150, true, true);
+        KeySpec aKey = key('a');
+        KeySpec dKey = key('d');
+        session.onActionDown(0, aKey.centerX, aKey.centerY, 1000L, gboardStyle, editor, callbacks);
+        session.activePointers.get(0).addPoint(aKey.centerX + 2f, aKey.centerY, 1350L, session.geometry);
+        session.activePointers.get(0).addPoint(dKey.centerX, dKey.centerY, 1420L, session.geometry);
+        assertFalse(session.shouldStartGesture(true, false, false));
+        assertFalse(session.forcedStockGestureStartThisStroke);
+    }
+
+    @Test
+    public void slideTapGboardTypedAsTapKeepsTappedPrefix() {
+        // "g", "e", slide-tap "s" (Gboard: tap), "c": all four must stay in the tap prefix so a
+        // following MultiGlide swipe "hlafen" decodes as one word with "gesc".
+        SettingsSnapshot gboardStyle = new SettingsSnapshot(true, true, 300, 150, true, true);
+        DecodePort decoder = (tokens, prevWord) -> Collections.emptyList();
+        long t = 1000L;
+        char[] word = new char[] { 'g', 'e', 's', 'c' };
+        for (char c : word) {
+            KeySpec k = key(c);
+            session.onActionDown(0, k.centerX, k.centerY, t, gboardStyle, editor, callbacks);
+            if (c == 's') {
+                session.activePointers.get(0).addPoint(k.centerX + 30f, k.centerY + 20f, t + 40L, session.geometry);
+                assertFalse(session.shouldStartGesture(true, false, false));
+            }
+            session.onActionUp(t + 60L, gboardStyle, editor, decoder, callbacks);
+            editor.stockType(String.valueOf(c));
+            t += 120L;
+        }
+        assertEquals(4, session.passiveTapBuffer.tokens.size());
+        for (MultiGlideInputToken tok : session.passiveTapBuffer.tokens) {
+            assertEquals(MultiGlideInputToken.Kind.TAP, tok.kind);
+        }
+        assertEquals('s', session.passiveTapBuffer.tokens.get(2).character);
     }
 
     private boolean performBackspaceTap(
