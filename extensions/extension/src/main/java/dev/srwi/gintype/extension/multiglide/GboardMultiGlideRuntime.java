@@ -324,6 +324,83 @@ public final class GboardMultiGlideRuntime {
         return sb.toString();
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Missed final ACTION_UP after two-thumb tap rollover
+    // ---------------------------------------------------------------------------------------
+    //
+    // When two fingers overlap on letter taps without a swipe (no takeover) and the first finger
+    // lifts first, Gboard routes the second finger's final ACTION_UP only to
+    // BasicMotionEventHandler; AbstractGestureMotionEventHandler never sees it. MultiGlide's
+    // stroke then never ends: its taps are dropped at the next touch and an active word is cut
+    // ("außen" + "s","o" typed by stock -> "außenso" + "Riegel"). The basic-handler hook does see
+    // that UP, so it is forwarded to MultiGlide right after the basic handler has handled it
+    // (same order as a normal tap: stock types the letter, then MultiGlide processes the UP).
+
+    private static final Handler FORWARD_UP_HANDLER = new Handler(Looper.getMainLooper());
+    private static MotionEvent pendingForwardedUp;
+    private static Object pendingForwardedUpHandler;
+    private static final Runnable RUN_PENDING_FORWARDED_UP = new Runnable() {
+        @Override
+        public void run() {
+            runPendingForwardedUp();
+        }
+    };
+
+    private static void maybeForwardMissedUp(MotionEvent event) {
+        try {
+            Object gestureHandler = getLastGestureHandler();
+            if (gestureHandler == null) return;
+            HandlerSession session = SESSIONS.get(gestureHandler);
+            if (session == null) return;
+            if (!session.core.sawMultiTouch || event.getPointerCount() != 1) return;
+            if (!session.core.activePointers.containsKey(event.getPointerId(0))) return;
+            runPendingForwardedUp();
+            pendingForwardedUp = MotionEvent.obtain(event);
+            pendingForwardedUpHandler = gestureHandler;
+            if (traceOn()) {
+                traceEvt("fwdUp", event, traceState(session));
+            }
+            FORWARD_UP_HANDLER.postAtFrontOfQueue(RUN_PENDING_FORWARDED_UP);
+        } catch (Throwable t) {
+            Log.w(TAG, "maybeForwardMissedUp failed", t);
+        }
+    }
+
+    private static void runPendingForwardedUp() {
+        MotionEvent up = pendingForwardedUp;
+        Object handler = pendingForwardedUpHandler;
+        pendingForwardedUp = null;
+        pendingForwardedUpHandler = null;
+        if (up == null) return;
+        try {
+            if (handler != null) {
+                onGestureEventEntry(handler, up);
+            }
+        } finally {
+            up.recycle();
+        }
+    }
+
+    /**
+     * Called first in onGestureEventEntry: drops the pending copy when the gesture handler gets
+     * the real UP after all, and otherwise processes it before any newer event.
+     */
+    private static void settlePendingForwardedUp(Object handler, MotionEvent event) {
+        MotionEvent pending = pendingForwardedUp;
+        if (pending == null || event == pending) return;
+        if (handler == pendingForwardedUpHandler
+                && event.getActionMasked() == MotionEvent.ACTION_UP
+                && event.getEventTime() == pending.getEventTime()) {
+            pendingForwardedUp = null;
+            pendingForwardedUpHandler = null;
+            FORWARD_UP_HANDLER.removeCallbacks(RUN_PENDING_FORWARDED_UP);
+            pending.recycle();
+            return;
+        }
+        FORWARD_UP_HANDLER.removeCallbacks(RUN_PENDING_FORWARDED_UP);
+        runPendingForwardedUp();
+    }
+
     public static void onKeyboardViewReady(Object viewObj) {
         if (!(viewObj instanceof View)) return;
         try {
@@ -584,6 +661,7 @@ public final class GboardMultiGlideRuntime {
      */
     public static void onGestureEventEntry(Object handler, MotionEvent event) {
         if (handler == null || event == null) return;
+        settlePendingForwardedUp(handler, event);
         try {
             setLastGestureHandler(handler);
             Context context = extractContext(handler);
@@ -858,6 +936,10 @@ public final class GboardMultiGlideRuntime {
      */
     public static boolean shouldSuppressBasicMotionEventHandler(Object basicHandler, MotionEvent event) {
         boolean result = shouldSuppressBasicMotionEventHandlerImpl(basicHandler, event);
+        if (!result && multiGlideEnabledCached && !suppressingBasicCancelReplay
+                && event != null && event.getActionMasked() == MotionEvent.ACTION_UP) {
+            maybeForwardMissedUp(event);
+        }
         if (event != null && event.getActionMasked() != MotionEvent.ACTION_MOVE && traceOn()) {
             Object gh = getLastGestureHandler();
             HandlerSession session = gh != null ? SESSIONS.get(gh) : null;
