@@ -2402,8 +2402,7 @@ final class MultiGlideWordSession {
     boolean shouldInterceptGestureReset() {
         boolean protect = !activePointers.isEmpty()
                 && (sawMultiTouch || multiGlideTakeoverActive || multiGlideWordActive
-                        || leadingSpaceCommittedThisStroke
-                        || hasMovedLetterPointer());
+                        || leadingSpaceCommittedThisStroke);
         if (!protect) {
             if (!activePointers.isEmpty()) {
                 gestureResetsAllowedThisStroke++;
@@ -2415,20 +2414,6 @@ final class MultiGlideWordSession {
         return true;
     }
 
-    /**
-     * A finger that started on a letter has already moved. Gboard resets its gesture handler
-     * mid-stroke when the text changes underneath it (our own edits, a late selection update
-     * from the app); letting that through wipes the swipe and the release types a single key.
-     * Resets before the first move (stroke setup) are left alone.
-     */
-    private boolean hasMovedLetterPointer() {
-        for (PointerTrack t : activePointers.values()) {
-            if (t.startedOnLetter && t.points.size() >= 2) {
-                return true;
-            }
-        }
-        return false;
-    }
 
     // ---- Pure text & prefix helpers ----
 

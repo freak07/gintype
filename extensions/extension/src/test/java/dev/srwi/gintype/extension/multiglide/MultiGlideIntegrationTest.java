@@ -1687,11 +1687,7 @@ public class MultiGlideIntegrationTest {
         // "gut" with one finger: stock Gboard declines to start the gesture.
         KeySpec gKey = key('g');
         session.onActionDown(0, gKey.centerX, gKey.centerY, 1400L, gboardStyle, editor, callbacks);
-        assertFalse("Reset during stroke setup stays stock", session.shouldInterceptGestureReset());
-        // The stock reset above cleared tracking like it does in Gboard; re-register the finger.
-        session.onActionDown(0, gKey.centerX, gKey.centerY, 1400L, gboardStyle, editor, callbacks);
         session.activePointers.get(0).addPoint(uKey.centerX, uKey.centerY, 1440L, session.geometry);
-        assertTrue("Mid-stroke reset must not wipe the swipe", session.shouldInterceptGestureReset());
         assertTrue("Clear swipe in swipe context must start the stock gesture",
                 session.shouldStartGesture(true, false, false));
         assertFalse(session.isControlled());
