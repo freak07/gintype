@@ -558,8 +558,8 @@ internal val gboardMultiGlideBytecodePatch = bytecodePatch(
 
         // Diagnostics: SoftKeyboardView.dispatchTouchEvent(MotionEvent)Z — trace raw touch actions
         // before Gboard routes them to its motion handlers (no-op unless trace logging is on).
-        val softKeyboardViewClass = mutableClass(GBOARD_SOFT_KEYBOARD_VIEW_CLASS)
-        val dispatchTouchMethod = softKeyboardViewClass.methods.firstOrNull {
+        val touchTraceKeyboardViewClass = mutableClass(GBOARD_SOFT_KEYBOARD_VIEW_CLASS)
+        val touchTraceDispatchMethod = touchTraceKeyboardViewClass.methods.firstOrNull {
             it.name == "dispatchTouchEvent" &&
                 it.returnType == "Z" &&
                 it.parameterTypes == listOf("Landroid/view/MotionEvent;")
@@ -567,10 +567,10 @@ internal val gboardMultiGlideBytecodePatch = bytecodePatch(
             "Could not find dispatchTouchEvent(MotionEvent) in $GBOARD_SOFT_KEYBOARD_VIEW_CLASS",
         )
         val touchTraceAbi = RuntimeAbiCatalog.abi(RuntimeCallId.MULTIGLIDE_RUNTIME_ON_KEYBOARD_TOUCH_TRACE)
-        val hasTouchTrace = dispatchTouchMethod.implementation?.instructions
+        val hasTouchTrace = touchTraceDispatchMethod.implementation?.instructions
             ?.any { it.isMethodReference(touchTraceAbi.reference) } == true
         if (!hasTouchTrace) {
-            dispatchTouchMethod.addInstructions(
+            touchTraceDispatchMethod.addInstructions(
                 0,
                 RuntimeCallEmitter.invoke(RuntimeCallId.MULTIGLIDE_RUNTIME_ON_KEYBOARD_TOUCH_TRACE, "p0, p1"),
             )
