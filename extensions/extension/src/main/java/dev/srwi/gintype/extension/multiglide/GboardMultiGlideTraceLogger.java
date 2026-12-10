@@ -1,6 +1,8 @@
 package dev.srwi.gintype.extension.multiglide;
 
 import android.content.Context;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.util.Log;
 import dev.srwi.gintype.extension.multiglide.MultiGlideGeometry.KeySpec;
 import dev.srwi.gintype.extension.multiglide.MultiGlideInputToken.Dwell;
@@ -176,6 +178,58 @@ public final class GboardMultiGlideTraceLogger {
         appendJsonString(sb, prevWord);
         sb.append('}');
         emitLine(context, sb.toString());
+    }
+
+    public static boolean isEventTracingEnabled(Context context) {
+        return context != null && isEnabled(context);
+    }
+
+    /**
+     * Low-level touch / hook event ({@code "type":"evt"}). {@code et} is the MotionEvent time and
+     * {@code now} the uptime clock at logging, both in {@code SystemClock.uptimeMillis()} time,
+     * so records from different hooks can be matched up.
+     */
+    public static void logEvent(Context context, String kind, MotionEvent event, String state) {
+        if (!isEnabled(context)) return;
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("{\"type\":\"evt\",\"ts\":").append(System.currentTimeMillis());
+        sb.append(",\"now\":").append(SystemClock.uptimeMillis());
+        sb.append(",\"k\":");
+        appendJsonString(sb, kind);
+        if (event != null) {
+            sb.append(",\"et\":").append(event.getEventTime());
+            sb.append(",\"a\":");
+            appendJsonString(sb, actionName(event.getActionMasked()));
+            sb.append(",\"ai\":").append(event.getActionIndex());
+            sb.append(",\"p\":[");
+            int n = event.getPointerCount();
+            for (int i = 0; i < n; i++) {
+                if (i > 0) sb.append(',');
+                sb.append('[').append(event.getPointerId(i))
+                        .append(',').append(Math.round(event.getX(i) * 10f) / 10f)
+                        .append(',').append(Math.round(event.getY(i) * 10f) / 10f)
+                        .append(']');
+            }
+            sb.append(']');
+        }
+        if (state != null) {
+            sb.append(",\"s\":");
+            appendJsonString(sb, state);
+        }
+        sb.append('}');
+        emitLine(context, sb.toString());
+    }
+
+    private static String actionName(int actionMasked) {
+        switch (actionMasked) {
+            case MotionEvent.ACTION_DOWN: return "DOWN";
+            case MotionEvent.ACTION_UP: return "UP";
+            case MotionEvent.ACTION_MOVE: return "MOVE";
+            case MotionEvent.ACTION_CANCEL: return "CANCEL";
+            case MotionEvent.ACTION_POINTER_DOWN: return "PDOWN";
+            case MotionEvent.ACTION_POINTER_UP: return "PUP";
+            default: return String.valueOf(actionMasked);
+        }
     }
 
     private static boolean isEnabled(Context context) {

@@ -264,6 +264,66 @@ public final class GboardMultiGlideRuntime {
      * Preloads the active language dictionary in the background as soon as a SoftKeyboardView
      * is inflated or becomes visible, avoiding a blocking load on the first two-finger swipe.
      */
+    // ---------------------------------------------------------------------------------------
+    // Event tracing (diagnostics; only active while MultiGlide trace logging is on)
+    // ---------------------------------------------------------------------------------------
+
+    private static volatile Context traceContext;
+
+    /** Hooked at entry of SoftKeyboardView.dispatchTouchEvent: raw touches before routing. */
+    public static void onKeyboardTouchTrace(Object viewObj, MotionEvent event) {
+        if (event == null || event.getActionMasked() == MotionEvent.ACTION_MOVE) return;
+        try {
+            Context ctx = traceContext;
+            if (ctx == null && viewObj instanceof View) {
+                ctx = ((View) viewObj).getContext();
+                traceContext = ctx;
+            }
+            if (!GboardMultiGlideTraceLogger.isEventTracingEnabled(ctx)) return;
+            Object handler = getLastGestureHandler();
+            HandlerSession session = handler != null ? SESSIONS.get(handler) : null;
+            GboardMultiGlideTraceLogger.logEvent(ctx, "raw", event,
+                    session != null ? traceState(session) : null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean traceOn() {
+        Context ctx = traceContext;
+        try {
+            return GboardMultiGlideTraceLogger.isEventTracingEnabled(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void traceEvt(String kind, MotionEvent event, String state) {
+        try {
+            Context ctx = traceContext;
+            if (!GboardMultiGlideTraceLogger.isEventTracingEnabled(ctx)) return;
+            GboardMultiGlideTraceLogger.logEvent(ctx, kind, event, state);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Compact MultiGlide session state for event traces. */
+    private static String traceState(HandlerSession session) {
+        MultiGlideWordSession c = session.core;
+        StringBuilder sb = new StringBuilder(96);
+        sb.append("ptrs=").append(c.activePointers.keySet());
+        sb.append(",multi=").append(c.sawMultiTouch ? 1 : 0);
+        sb.append(",tko=").append(c.multiGlideTakeoverActive ? 1 : 0);
+        sb.append(",word=").append(c.multiGlideWordActive ? 1 : 0);
+        sb.append(",wt=").append(c.wordTokens.size());
+        sb.append(",ct=").append(c.completedTokens.size());
+        sb.append(",pas=").append(c.passiveTapBuffer.tokens.size());
+        sb.append(",stc=").append(c.singleTouchCombineBuffer.tokens.size());
+        sb.append(",obs=").append(c.observedShouldStartGestureThisStroke ? 1 : 0);
+        sb.append(",stock=").append(c.stockGestureStartedThisStroke ? 1 : 0);
+        sb.append(",lead=").append(c.leadingSpaceCommittedThisStroke ? 1 : 0);
+        return sb.toString();
+    }
+
     public static void onKeyboardViewReady(Object viewObj) {
         if (!(viewObj instanceof View)) return;
         try {
@@ -549,6 +609,12 @@ public final class GboardMultiGlideRuntime {
             }
 
             HandlerSession session = getOrCreateSession(handler);
+            if (context != null) {
+                traceContext = context;
+            }
+            if (event.getActionMasked() != MotionEvent.ACTION_MOVE && traceOn()) {
+                traceEvt("ge", event, traceState(session));
+            }
             ensureGeometryUpdated(handler, session, context);
 
             List<String> activeLangs = GboardMultiGlideDictionaryManager.detectActiveLanguages(context);
@@ -729,6 +795,12 @@ public final class GboardMultiGlideRuntime {
             boolean alreadyActive = !stockShouldStart && isGestureAlreadyActive(handler);
             boolean shouldStart = session.core.shouldStartGesture(
                     multiGlideEnabledCached, stockShouldStart, alreadyActive);
+            if ((shouldStart || stockShouldStart) && !alreadyActive && traceOn()) {
+                traceEvt("start", null, "stockRet=" + (stockShouldStart ? 1 : 0)
+                        + ",ret=" + (shouldStart ? 1 : 0)
+                        + ",forced=" + (session.core.forcedStockGestureStartThisStroke ? 1 : 0)
+                        + "," + traceState(session));
+            }
             if (alreadyActive && session.core.isControlled()) {
                 ensureTrailRecorderEnabled(handler);
             } else if (shouldStart && session.core.isControlled()) {
@@ -785,6 +857,17 @@ public final class GboardMultiGlideRuntime {
      * events intact for normal single-finger and rollover taps.
      */
     public static boolean shouldSuppressBasicMotionEventHandler(Object basicHandler, MotionEvent event) {
+        boolean result = shouldSuppressBasicMotionEventHandlerImpl(basicHandler, event);
+        if (event != null && event.getActionMasked() != MotionEvent.ACTION_MOVE && traceOn()) {
+            Object gh = getLastGestureHandler();
+            HandlerSession session = gh != null ? SESSIONS.get(gh) : null;
+            traceEvt("basic", event, "suppress=" + (result ? 1 : 0)
+                    + (session != null ? "," + traceState(session) : ""));
+        }
+        return result;
+    }
+
+    private static boolean shouldSuppressBasicMotionEventHandlerImpl(Object basicHandler, MotionEvent event) {
         if (suppressingBasicCancelReplay) return false;
         if (!multiGlideEnabledCached || event == null) return false;
         int actionMasked = event.getActionMasked();
@@ -896,6 +979,14 @@ public final class GboardMultiGlideRuntime {
      * the simultaneous multi-touch window (220ms) or while MultiGlide takeover is active.
      */
     public static boolean shouldSuppressRolloverCommitOnPointerDown(MotionEvent event) {
+        boolean result = shouldSuppressRolloverCommitOnPointerDownImpl(event);
+        if (event != null && traceOn()) {
+            traceEvt("rollover", event, "suppress=" + (result ? 1 : 0));
+        }
+        return result;
+    }
+
+    private static boolean shouldSuppressRolloverCommitOnPointerDownImpl(MotionEvent event) {
         if (!multiGlideEnabledCached || event == null) return false;
         if (event.getActionMasked() != MotionEvent.ACTION_POINTER_DOWN) return false;
         try {
@@ -936,7 +1027,12 @@ public final class GboardMultiGlideRuntime {
     public static boolean shouldInterceptGestureDispatch(Object handler) {
         if (handler == null) return false;
         HandlerSession session = SESSIONS.get(handler);
-        return session != null && session.core.shouldInterceptGestureDispatch();
+        boolean result = session != null && session.core.shouldInterceptGestureDispatch();
+        if (traceOn()) {
+            traceEvt("dispatch", null, "intercept=" + (result ? 1 : 0)
+                    + (session != null ? "," + traceState(session) : ""));
+        }
+        return result;
     }
 
     /**
@@ -947,6 +1043,18 @@ public final class GboardMultiGlideRuntime {
      *         false to proceed with stock cleanup when no touches are active.
      */
     public static boolean shouldInterceptGestureReset(Object handler) {
+        boolean tracing = traceOn();
+        HandlerSession before = (tracing && handler != null) ? SESSIONS.get(handler) : null;
+        String stateBefore = before != null ? traceState(before) : null;
+        boolean result = shouldInterceptGestureResetImpl(handler);
+        if (tracing) {
+            traceEvt("reset", null, "blocked=" + (result ? 1 : 0)
+                    + (stateBefore != null ? "," + stateBefore : ""));
+        }
+        return result;
+    }
+
+    private static boolean shouldInterceptGestureResetImpl(Object handler) {
         if (handler == null) return false;
         try {
             HandlerSession session = SESSIONS.get(handler);

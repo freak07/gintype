@@ -15,6 +15,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import dev.srwi.gintype.patches.gboard.shared.GBOARD_SOFT_KEYBOARD_VIEW_CLASS
 import dev.srwi.gintype.patches.gboard.shared.addHelperMethodIfMissing
 import dev.srwi.gintype.patches.gboard.shared.gboardPatchesExtensionCarrierPatch
 import dev.srwi.gintype.patches.gboard.shared.instructionIndices
@@ -553,6 +554,26 @@ internal val gboardMultiGlideBytecodePatch = bytecodePatch(
                     "Expected ${targetMethod.definingClass}->${targetMethod.name} to match ${returnIndices.size} preload hooks, found $existing"
                 }
             }
+        }
+
+        // Diagnostics: SoftKeyboardView.dispatchTouchEvent(MotionEvent)Z — trace raw touch actions
+        // before Gboard routes them to its motion handlers (no-op unless trace logging is on).
+        val softKeyboardViewClass = mutableClass(GBOARD_SOFT_KEYBOARD_VIEW_CLASS)
+        val dispatchTouchMethod = softKeyboardViewClass.methods.firstOrNull {
+            it.name == "dispatchTouchEvent" &&
+                it.returnType == "Z" &&
+                it.parameterTypes == listOf("Landroid/view/MotionEvent;")
+        } ?: throw PatchException(
+            "Could not find dispatchTouchEvent(MotionEvent) in $GBOARD_SOFT_KEYBOARD_VIEW_CLASS",
+        )
+        val touchTraceAbi = RuntimeAbiCatalog.abi(RuntimeCallId.MULTIGLIDE_RUNTIME_ON_KEYBOARD_TOUCH_TRACE)
+        val hasTouchTrace = dispatchTouchMethod.implementation?.instructions
+            ?.any { it.isMethodReference(touchTraceAbi.reference) } == true
+        if (!hasTouchTrace) {
+            dispatchTouchMethod.addInstructions(
+                0,
+                RuntimeCallEmitter.invoke(RuntimeCallId.MULTIGLIDE_RUNTIME_ON_KEYBOARD_TOUCH_TRACE, "p0, p1"),
+            )
         }
     }
 }
