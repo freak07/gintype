@@ -336,7 +336,17 @@ public final class GboardMultiGlideRuntime {
     // that UP, so it is forwarded to MultiGlide right after the basic handler has handled it
     // (same order as a normal tap: stock types the letter, then MultiGlide processes the UP).
 
-    private static final Handler FORWARD_UP_HANDLER = new Handler(Looper.getMainLooper());
+    // Created lazily: a static Handler would break loading this class in plain JVM unit tests.
+    private static Handler forwardUpHandler;
+
+    private static Handler forwardUpHandler() {
+        Handler h = forwardUpHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            forwardUpHandler = h;
+        }
+        return h;
+    }
     private static MotionEvent pendingForwardedUp;
     private static Object pendingForwardedUpHandler;
     private static final Runnable RUN_PENDING_FORWARDED_UP = new Runnable() {
@@ -360,7 +370,7 @@ public final class GboardMultiGlideRuntime {
             if (traceOn()) {
                 traceEvt("fwdUp", event, traceState(session));
             }
-            FORWARD_UP_HANDLER.postAtFrontOfQueue(RUN_PENDING_FORWARDED_UP);
+            forwardUpHandler().postAtFrontOfQueue(RUN_PENDING_FORWARDED_UP);
         } catch (Throwable t) {
             Log.w(TAG, "maybeForwardMissedUp failed", t);
         }
@@ -393,11 +403,11 @@ public final class GboardMultiGlideRuntime {
                 && event.getEventTime() == pending.getEventTime()) {
             pendingForwardedUp = null;
             pendingForwardedUpHandler = null;
-            FORWARD_UP_HANDLER.removeCallbacks(RUN_PENDING_FORWARDED_UP);
+            forwardUpHandler().removeCallbacks(RUN_PENDING_FORWARDED_UP);
             pending.recycle();
             return;
         }
-        FORWARD_UP_HANDLER.removeCallbacks(RUN_PENDING_FORWARDED_UP);
+        forwardUpHandler().removeCallbacks(RUN_PENDING_FORWARDED_UP);
         runPendingForwardedUp();
     }
 
