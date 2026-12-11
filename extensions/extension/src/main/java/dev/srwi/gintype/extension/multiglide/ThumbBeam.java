@@ -492,6 +492,9 @@ public final class ThumbBeam {
             float keep = seg.isContacted(code)
                     ? h.keep
                     : (h.keep * KineticaConstants.UNCONTACTED_LETTER_KEEP);
+            if (tapLandedDuringSwipe(h, s, seg)) {
+                keep *= KineticaConstants.TAP_BEFORE_RUNNING_SWIPE_KEEP;
+            }
             float hk = h.handKeep * KineticaConstants.handoverKeep(back);
 
             int nx0 = (s == 0) ? at + 1 : h.nx[0];
@@ -513,6 +516,19 @@ public final class ThumbBeam {
                     nx0, nx1, op0, op1, n0, n1, l0, l1, c0, c1, id0, id1
             ));
         }
+    }
+
+    /**
+     * True when the letter just before this swipe was a tap from the other thumb that landed
+     * while this swipe was already running (at least ORDER_AMBIG_MS after its start), so placing
+     * the tap before the whole swipe contradicts the order the thumbs actually moved in.
+     */
+    private boolean tapLandedDuringSwipe(Hyp h, int s, KineticaMatcher.Segment seg) {
+        if (h.lastStream < 0 || h.lastStream == s || h.item < 0) return false;
+        if (!(items.get(h.item) instanceof KineticaMatcher.Anchor)) return false;
+        long tapT = ((KineticaMatcher.Anchor) items.get(h.item)).t;
+        return tapT >= seg.startTimeMs + KineticaConstants.ORDER_AMBIG_MS
+                && tapT <= seg.endTimeMs;
     }
 
     private Integer closeGates(KineticaMatcher m, int n, int lastCode, float ideal) {

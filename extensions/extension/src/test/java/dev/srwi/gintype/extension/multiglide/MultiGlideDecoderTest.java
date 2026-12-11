@@ -403,6 +403,80 @@ public class MultiGlideDecoderTest {
         assertTrue(jitterTrack.isRestingFinger(swipeThreshold));
     }
 
+    /**
+     * Real two-thumb "und" from a user trace: right thumb swipes down from "u" but drifts left
+     * (u-h-b), left thumb taps "d" while the swipe is ending. "Dub" needs the "d" read before
+     * the whole swipe although it landed 162ms after the swipe started; that order must
+     * not win over "und".
+     */
+    @Test
+    public void tapLandingDuringOtherThumbSwipeIsNotReadBeforeIt() {
+        List<MultiGlideGeometry.KeySpec> specs = new ArrayList<>();
+        specs.add(new MultiGlideGeometry.KeySpec('y', 218.0f, 387.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('x', 325.0f, 387.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('c', 432.0f, 387.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('v', 539.0f, 387.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('b', 646.0f, 387.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('n', 753.0f, 387.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('m', 860.0f, 387.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('a', 112.0f, 240.0f, 106.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('s', 218.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('d', 325.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('f', 432.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('g', 539.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('h', 646.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('j', 753.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('k', 860.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('l', 967.0f, 240.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('q', 58.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('w', 165.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('e', 272.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('r', 379.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('t', 486.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('z', 593.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('u', 700.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('i', 807.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('o', 914.0f, 93.0f, 107.0f, 147.0f));
+        specs.add(new MultiGlideGeometry.KeySpec('p', 1021.0f, 93.0f, 107.0f, 147.0f));
+        MultiGlideGeometry userGeometry = new MultiGlideGeometry();
+        userGeometry.setKeys(specs, 107.0f, 147.0f, false);
+
+        insertQuantized("und", 98000, false, "de");
+        insertQuantized("Dub", 8000, true, "de");
+
+        float[][] raw = new float[][]{
+                new float[]{0, 703.3f, 145.3f}, new float[]{25, 698.4f, 164.2f}, new float[]{27, 696.6f, 172.8f},
+                new float[]{29, 694.4f, 183.2f}, new float[]{34, 689.4f, 204.2f}, new float[]{35, 688.4f, 211.0f},
+                new float[]{38, 686.4f, 224.2f}, new float[]{42, 682.4f, 244.2f}, new float[]{43, 681.9f, 249.0f},
+                new float[]{47, 680.4f, 263.2f}, new float[]{51, 679.4f, 280.2f}, new float[]{52, 679.4f, 282.5f},
+                new float[]{55, 679.4f, 294.2f}, new float[]{60, 678.4f, 305.2f}, new float[]{64, 679.4f, 317.2f},
+                new float[]{69, 681.3f, 326.9f}, new float[]{73, 683.4f, 336.2f}, new float[]{77, 684.3f, 342.6f},
+                new float[]{82, 686.4f, 349.2f}, new float[]{85, 687.2f, 353.3f}, new float[]{90, 689.4f, 359.2f},
+                new float[]{94, 690.8f, 361.3f}, new float[]{99, 693.4f, 365.2f}, new float[]{102, 694.5f, 366.9f},
+                new float[]{104, 695.4f, 368.2f}, new float[]{110, 696.9f, 368.9f}, new float[]{116, 698.4f, 373.2f},
+                new float[]{120, 700.4f, 374.2f}, new float[]{127, 701.9f, 375.7f}, new float[]{133, 703.3f, 378.2f},
+                new float[]{138, 704.3f, 380.1f}, new float[]{142, 706.3f, 381.1f}, new float[]{147, 706.3f, 384.1f},
+                new float[]{151, 707.3f, 386.1f}, new float[]{162, 708.3f, 389.1f}, new float[]{167, 708.3f, 391.1f},
+                new float[]{172, 709.3f, 393.1f}, new float[]{177, 710.2f, 394.9f}, new float[]{183, 710.3f, 397.1f},
+                new float[]{188, 711.3f, 399.1f}
+        };
+        List<MultiGlideInputToken.TouchPoint> pts = new ArrayList<>(raw.length);
+        for (float[] p : raw) {
+            pts.add(new MultiGlideInputToken.TouchPoint(p[1], p[2], (long) p[0], 0));
+        }
+        MultiGlideInputToken swipe = MultiGlideInputToken.swipe(
+                0, 1, pts, 265.5f, 0L, 203L,
+                Arrays.asList(new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('u'), 0L, 34L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('h'), 34L, 73L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('b'), 73L, 203L)),
+                Collections.emptyList(), false, false);
+        MultiGlideInputToken tapD = MultiGlideInputToken.tap(
+                1, 0, 'd', 325.7f, 212.2f, 162L, 203L);
+
+        List<WordCandidate> results = decoder.decode(
+                Arrays.asList(swipe, tapD), trie, bigrams, userGeometry, null);
+        assertFalse(results.isEmpty());
+        assertEquals("und", results.get(0).word.toLowerCase(java.util.Locale.ROOT));
+    }
+
     private void insertQuantized(String word, int rawCount, boolean isProperFlag, String lang) {
         int freqByte = MultiGlideTrie.freqByteFor(rawCount, 98_000L);
         MultiGlideDictionaryLoader.insertWordIntoTrie(trie, word, freqByte, isProperFlag, lang, false);

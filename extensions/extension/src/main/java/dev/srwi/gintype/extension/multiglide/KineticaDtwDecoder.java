@@ -620,6 +620,7 @@ public final class KineticaDtwDecoder {
         private long sLastT = Long.MIN_VALUE;
         private int sLastStream = -1;
         private boolean sMustSwitch = false;
+        private boolean sLastWasTap = false;
         private int sCutsMade = 0;
         private long openFloorT = Long.MIN_VALUE;
         private int openCloseLetter = -1;
@@ -787,7 +788,15 @@ public final class KineticaDtwDecoder {
                 }
             } else if (item instanceof KineticaMatcher.Segment) {
                 MultiGlideInputToken token = plan.tokens[s].get(i);
-                openPiece(s, node, depth, tapPen, contactKeep,
+                float keep = contactKeep;
+                // A tap from the other thumb that landed while this swipe was already running is
+                // not read as coming before the whole swipe without a strong penalty.
+                if (sLastWasTap && sLastStream >= 0 && sLastStream != s
+                        && sLastT >= token.startTimeMs + KineticaConstants.ORDER_AMBIG_MS
+                        && sLastT <= token.endTimeMs) {
+                    keep *= KineticaConstants.TAP_BEFORE_RUNNING_SWIPE_KEEP;
+                }
+                openPiece(s, node, depth, tapPen, keep,
                         (KineticaMatcher.Segment) item, token, token, floor);
             }
             sCursor[s] = i;
@@ -898,6 +907,8 @@ public final class KineticaDtwDecoder {
             int next = trie.child(node, anc.code);
             if (next != -1) {
                 wordLetters[depth] = anc.code;
+                boolean savedWasTap = sLastWasTap;
+                sLastWasTap = true;
                 afterLetter(next, depth + 1, tapPen, contactKeep, s, anc.t, false);
                 if (KineticaConstants.DOUBLE_TAP_PEN_KW >= 0f && depth + 1 < KineticaConstants.MAX_WORD_LEN) {
                     int twice = trie.child(next, anc.code);
@@ -907,6 +918,7 @@ public final class KineticaDtwDecoder {
                                 contactKeep, s, anc.t, false);
                     }
                 }
+                sLastWasTap = savedWasTap;
             }
         }
 
@@ -1248,8 +1260,11 @@ public final class KineticaDtwDecoder {
                     pieceCount++;
                     if (streaming) {
                         int s = (seg.streamId == 1) ? 1 : 0;
+                        boolean savedWasTap = sLastWasTap;
+                        sLastWasTap = false;
                         afterLetter(child, depth + 1, tapPen, closeKeep, s,
                                 seg.letterTime(code, closeIdx), sParked[s] != null);
+                        sLastWasTap = savedWasTap;
                     } else {
                         dfs(child, nextTi, depth + 1, tapPen, closeKeep);
                     }

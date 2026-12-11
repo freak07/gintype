@@ -81,6 +81,13 @@ public final class KineticaConstants {
     public static final boolean BEAM_PASS_IN_TIME = true;
     public static final float DROPPED_TAP_COST_KW = 2.0f;
     public static final float DROPPED_TAP_KEEP = 0.25f;
+    /**
+     * Score factor when a tap from one thumb is read as coming before a whole swipe of the other
+     * thumb although the tap landed while that swipe was already under way, at least
+     * {@link #ORDER_AMBIG_MS} after it started (swipe "u..n" + tap "d" near its end read as
+     * "D" + "ub"). Applied outside the handover keep floor, which caps timing penalties at 2x.
+     */
+    public static final float TAP_BEFORE_RUNNING_SWIPE_KEEP = 0.25f;
 
     public static volatile float GEO_EXPONENT = 3.75f;
     public static final float GEO_SATURATION_KW = 0.5f;
