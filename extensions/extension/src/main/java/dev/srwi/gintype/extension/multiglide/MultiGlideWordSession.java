@@ -816,6 +816,18 @@ final class MultiGlideWordSession {
     }
 
     String currentComposingWord = null;
+    /**
+     * Dictionary spelling of the decoded best word, before sentence-start / Shift / Caps Lock
+     * casing was applied to {@link #currentComposingWord}.
+     */
+    String currentComposingDictWord = null;
+    /**
+     * Spelling to learn for the word passed to the latest onWordCommitted: the decoder's own
+     * casing when only automatic or Shift capitalization changed it, else the committed text.
+     * Learning the auto-capitalized form ("Oder" at a sentence start) made it outrank the
+     * lowercase word for good, since each wrong commit was learned again.
+     */
+    String lastCommittedLearnForm = null;
     List<String> currentAlternativeWords = null;
     String promotedTapPrefix = null;
     boolean autospaceInserted = false;
@@ -877,6 +889,7 @@ final class MultiGlideWordSession {
         stockSwipeAutospacePending = false;
         wordTokens.clear();
         currentComposingWord = null;
+        currentComposingDictWord = null;
         currentAlternativeWords = null;
         promotedTapPrefix = null;
         expectedSnapshotAfterPreview = null;
@@ -1035,6 +1048,13 @@ final class MultiGlideWordSession {
         return applyWordCasing(word, attaching, capsMode, textSnapshotAtActionDown);
     }
 
+    /** The decoder's own spelling when it differs from the committed text only in casing. */
+    static String learnFormFor(String committedWord, String dictWord) {
+        if (committedWord == null) return null;
+        if (dictWord != null && dictWord.equalsIgnoreCase(committedWord)) return dictWord;
+        return committedWord;
+    }
+
     static String applyWordCasing(
             String word,
             boolean attachingAfterDeletion,
@@ -1190,6 +1210,7 @@ final class MultiGlideWordSession {
 
         boolean hadMultiGlideWord = multiGlideWordActive;
         String endedComposingWord = currentComposingWord;
+        String endedComposingDictWord = currentComposingDictWord;
         List<String> endedAlternatives = currentAlternativeWords;
         String endedBaseline = textSnapshotAtActionDown;
 
@@ -1270,6 +1291,7 @@ final class MultiGlideWordSession {
                     && hitSpaceOrPunct && callbacks != null) {
                 String prevWord = extractPreviousWord(endedBaseline, snapshotNow, lastCommittedWord);
                 lastCommittedWord = endedComposingWord;
+                lastCommittedLearnForm = learnFormFor(endedComposingWord, endedComposingDictWord);
                 callbacks.onWordCommitted(endedComposingWord, false, prevWord, endedAlternatives);
             }
 
@@ -1819,6 +1841,7 @@ final class MultiGlideWordSession {
                         textSnapshotAtActionDown, snapshotBeforePromotion);
                 if (retainedPrefix != null && !retainedPrefix.isEmpty()) {
                     currentComposingWord = retainedPrefix;
+                    currentComposingDictWord = null;
                     leadingSpaceEvaluated = true;
                 }
                 expectedSnapshotAfterPreview = snapshotBeforePromotion;
@@ -1868,6 +1891,7 @@ final class MultiGlideWordSession {
         }
 
         currentComposingWord = bestWord;
+        currentComposingDictWord = candidates.get(0).word;
         currentAlternativeWords = alternativeWords;
 
         int rollbackDeleted = 0;
@@ -1963,6 +1987,7 @@ final class MultiGlideWordSession {
             String prevWord = extractPreviousWord(
                     textSnapshotAtActionDown, afterSnapshot, lastCommittedWord);
             lastCommittedWord = committedWord;
+            lastCommittedLearnForm = learnFormFor(committedWord, currentComposingDictWord);
             if (callbacks != null) {
                 callbacks.onWordCommitted(committedWord, autospaceInserted, prevWord, alternatives);
             }

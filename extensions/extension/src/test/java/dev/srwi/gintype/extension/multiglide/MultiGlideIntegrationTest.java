@@ -1767,6 +1767,44 @@ public class MultiGlideIntegrationTest {
         assertEquals('s', session.passiveTapBuffer.tokens.get(2).character);
     }
 
+    @Test
+    public void learnsDictionaryCasingNotSentenceStartCapitalization() {
+        SettingsSnapshot onSettings = new SettingsSnapshot(true, true, 300, 150);
+        DecodePort decoder = (tokens, prevWord) -> Arrays.asList(cand("oder", 1f), cand("Oder", 0.9f));
+
+        // Sentence start: shown and committed capitalized, but learned as the dictionary's "oder".
+        editor.reset();
+        performTwoFingerSwipeWithCaps(1000L, onSettings, decoder, MultiGlideWordSession.CapsMode.AUTO);
+        assertEquals("Oder", editor.text());
+        session.finalizeAutospace(true, editor, callbacks);
+        assertEquals("Oder", callbacks.committedWords.get(callbacks.committedWords.size() - 1));
+        assertEquals("oder", session.lastCommittedLearnForm);
+
+        // Mid-sentence: no capitalization, learned as committed.
+        editor.reset();
+        editor.simulateCursorMoveTo("dies ");
+        performTwoFingerSwipeWithCaps(2000L, onSettings, decoder, MultiGlideWordSession.CapsMode.AUTO);
+        assertEquals("dies oder", editor.text());
+        session.finalizeAutospace(true, editor, callbacks);
+        assertEquals("oder", session.lastCommittedLearnForm);
+
+        // A real casing choice by the decoder (proper noun ranked first) is learned as such.
+        DecodePort riverFirst = (tokens, prevWord) -> Arrays.asList(cand("Oder", 1f), cand("oder", 0.9f));
+        editor.reset();
+        editor.simulateCursorMoveTo("an der ");
+        performTwoFingerSwipeWithCaps(3000L, onSettings, riverFirst, MultiGlideWordSession.CapsMode.AUTO);
+        session.finalizeAutospace(true, editor, callbacks);
+        assertEquals("Oder", session.lastCommittedLearnForm);
+    }
+
+    @Test
+    public void learnFormKeepsCommittedTextWhenSpellingDiffers() {
+        assertEquals("oder", MultiGlideWordSession.learnFormFor("Oder", "oder"));
+        assertEquals("Haus", MultiGlideWordSession.learnFormFor("HAUS", "Haus"));
+        assertEquals("Hausboot", MultiGlideWordSession.learnFormFor("Hausboot", "haus"));
+        assertEquals("Oder", MultiGlideWordSession.learnFormFor("Oder", null));
+    }
+
     private boolean performBackspaceTap(
             long downMs,
             SettingsSnapshot settings,

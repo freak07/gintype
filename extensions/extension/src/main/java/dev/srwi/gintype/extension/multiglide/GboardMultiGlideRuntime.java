@@ -2217,7 +2217,10 @@ public final class GboardMultiGlideRuntime {
                         langs, session.geometry.hasDedicatedUmlauts());
                 String commitLang = MultiGlideMultilingualDecoder.resolveCommitLanguage(
                         word, prevWord, packs, primaryLang);
-                GboardMultiGlideDictionaryManager.recordCommittedWord(prevWord, word, commitLang);
+                // Learn the dictionary casing, not the sentence-start / Shift capitalization.
+                String learnForm = MultiGlideWordSession.learnFormFor(
+                        word, session.core.lastCommittedLearnForm);
+                GboardMultiGlideDictionaryManager.recordCommittedWord(prevWord, learnForm, commitLang);
                 GboardMultiGlideTraceLogger.logCommit(context, word, autospaceInserted, prevWord);
                 if (alternatives != null) {
                     GboardThiccTopBarRuntime.recordMultiGlideDecodedWord(word, alternatives);
