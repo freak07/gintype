@@ -41,6 +41,8 @@ public final class GboardThiccTopBarSettingsFeature
     private final String invertSwipeSummary;
     private final String multiWordSelectTitle;
     private final String multiWordSelectSummary;
+    private final String longPressMenuTitle;
+    private final String longPressMenuSummary;
     private final String errorTitle;
     private final String errorSummary;
 
@@ -72,6 +74,10 @@ public final class GboardThiccTopBarSettingsFeature
                 context, R.string.gboard_patches_thicc_top_bar_multi_word_select_title);
         multiWordSelectSummary = GboardSettingsText.get(
                 context, R.string.gboard_patches_thicc_top_bar_multi_word_select_summary);
+        longPressMenuTitle = GboardSettingsText.get(
+                context, R.string.gboard_patches_thicc_top_bar_long_press_menu_title);
+        longPressMenuSummary = GboardSettingsText.get(
+                context, R.string.gboard_patches_thicc_top_bar_long_press_menu_summary);
         errorTitle = GboardSettingsText.get(
                 context, R.string.gboard_patches_error_header_title);
         errorSummary = GboardSettingsText.get(
@@ -117,6 +123,8 @@ public final class GboardThiccTopBarSettingsFeature
             boolean invertSwipe = GboardThiccTopBarSettings.readInvertSwipe(preferences);
             boolean multiWordSelect =
                     GboardThiccTopBarSettings.readDoubleTapMultiWordSelect(preferences);
+            boolean longPressMenu =
+                    GboardThiccTopBarSettings.readLongPressDictionaryMenu(preferences);
 
             List<GboardPatchesSettingsContract.Row> rows = new ArrayList<>();
             rows.add(new GboardPatchesSettingsContract.ToggleRow(
@@ -161,6 +169,15 @@ public final class GboardThiccTopBarSettingsFeature
                     newValue -> {
                         GboardThiccTopBarSettings.writeDoubleTapMultiWordSelect(context, newValue);
                         GboardThiccTopBarRuntime.syncAllHeaderHeights(context);
+                        GboardPatchesSettingsContract.refresh(host);
+                    }));
+            rows.add(new GboardPatchesSettingsContract.ToggleRow(
+                    longPressMenuTitle,
+                    longPressMenuSummary,
+                    enabled,
+                    longPressMenu,
+                    newValue -> {
+                        GboardThiccTopBarSettings.writeLongPressDictionaryMenu(context, newValue);
                         GboardPatchesSettingsContract.refresh(host);
                     }));
 

@@ -194,6 +194,12 @@
     <string name="gboard_patches_thicc_top_bar_multi_word_select_summary">
         <translation locale="en">Double-tap and drag left or right on the suggestion bar to select multiple words</translation>
         </string>
+    <string name="gboard_patches_thicc_top_bar_long_press_menu_title">
+        <translation locale="en">Long-press word for dictionary menu</translation>
+        </string>
+    <string name="gboard_patches_thicc_top_bar_long_press_menu_summary">
+        <translation locale="en">Long-press a word, then slide onto an option and release to add it to or remove it from your dictionary</translation>
+        </string>
     <string name="gboard_patches_section_settings">
         <translation locale="en">Settings</translation>
         </string>

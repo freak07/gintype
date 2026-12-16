@@ -27,6 +27,9 @@ public final class GboardThiccTopBarSettings {
     public static final String PREF_KEY_DOUBLE_TAP_MULTI_WORD_SELECT =
             "pref_matrix_double_tap_multi_word_select";
     public static final boolean DEFAULT_DOUBLE_TAP_MULTI_WORD_SELECT = true;
+    public static final String PREF_KEY_LONG_PRESS_DICTIONARY_MENU =
+            "pref_thicc_top_bar_long_press_dictionary_menu";
+    public static final boolean DEFAULT_LONG_PRESS_DICTIONARY_MENU = true;
 
     private GboardThiccTopBarSettings() {
     }
@@ -66,6 +69,10 @@ public final class GboardThiccTopBarSettings {
                 preferences,
                 PREF_KEY_DOUBLE_TAP_MULTI_WORD_SELECT,
                 DEFAULT_DOUBLE_TAP_MULTI_WORD_SELECT);
+        GboardBooleanFlagSettings.ensureDefault(
+                preferences,
+                PREF_KEY_LONG_PRESS_DICTIONARY_MENU,
+                DEFAULT_LONG_PRESS_DICTIONARY_MENU);
         if (preferences != null && !preferences.contains(PREF_KEY_TOPBAR_SCALE)) {
             writeTopbarScale(preferences, DEFAULT_TOPBAR_SCALE);
         }
@@ -100,6 +107,39 @@ public final class GboardThiccTopBarSettings {
         if (context == null) return false;
         try {
             return writeInvertSwipe(GboardPatchesSettings.preferences(context), invert);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean readLongPressDictionaryMenu(Context context) {
+        if (context == null) return DEFAULT_LONG_PRESS_DICTIONARY_MENU;
+        try {
+            SharedPreferences preferences = GboardPatchesSettings.preferencesOrNull(context);
+            if (preferences == null) {
+                preferences = context.getSharedPreferences(
+                        context.getPackageName() + "_preferences", Context.MODE_PRIVATE);
+            }
+            return readLongPressDictionaryMenu(preferences);
+        } catch (Throwable ignored) {
+            return DEFAULT_LONG_PRESS_DICTIONARY_MENU;
+        }
+    }
+
+    public static boolean readLongPressDictionaryMenu(SharedPreferences preferences) {
+        return GboardBooleanFlagSettings.readEnabled(
+                preferences,
+                PREF_KEY_LONG_PRESS_DICTIONARY_MENU,
+                DEFAULT_LONG_PRESS_DICTIONARY_MENU);
+    }
+
+    public static boolean writeLongPressDictionaryMenu(Context context, boolean enabled) {
+        if (context == null) return false;
+        try {
+            return GboardBooleanFlagSettings.writeEnabled(
+                    GboardPatchesSettings.preferences(context),
+                    PREF_KEY_LONG_PRESS_DICTIONARY_MENU,
+                    enabled);
         } catch (Throwable ignored) {
             return false;
         }

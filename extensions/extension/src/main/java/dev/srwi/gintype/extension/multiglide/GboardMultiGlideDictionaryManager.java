@@ -825,6 +825,42 @@ public final class GboardMultiGlideDictionaryManager {
         });
     }
 
+    /**
+     * Inserts a word the user just added to the personal dictionary into every loaded pack, so
+     * swipes can produce it without waiting for the next dictionary reload (MG-17).
+     */
+    public static void addUserWordToLoadedPacks(String word) {
+        if (word == null || word.length() < 2) return;
+        for (LanguagePack pack : PACKS.values()) {
+            if (pack == null || pack.trie == null) continue;
+            final LanguagePack targetPack = pack;
+            LOADER_EXECUTOR.execute(() -> {
+                targetPack.rwLock.writeLock().lock();
+                try {
+                    int freqByte = Math.max(USER_WORD_FREQ, targetPack.trie.lookupFrequency(word));
+                    MultiGlideDictionaryLoader.insertWordIntoTrie(
+                            targetPack.trie, word, Math.min(255, freqByte), false,
+                            targetPack.lang, targetPack.hasDedicatedUmlauts);
+                    targetPack.trie.compact();
+                } catch (Throwable t) {
+                    Log.w(TAG, "addUserWordToLoadedPacks failed: " + t.getMessage());
+                } finally {
+                    targetPack.rwLock.writeLock().unlock();
+                }
+            });
+        }
+    }
+
+    /** Drops session learning for a word the user removed, so it is not boosted again (MG-17). */
+    public static void forgetLearnedWord(String word) {
+        if (word == null || word.isEmpty()) return;
+        String suffix = "|" + word.toLowerCase(Locale.ROOT);
+        COMMIT_COUNTS.keySet().removeIf(k -> k.endsWith(suffix));
+    }
+
+    /** Frequency written for words added through the top bar menu (UserDictionary scale 1..255). */
+    public static final int USER_WORD_FREQ = 250;
+
     static String normalizeLanguageKey(String lang) {
         if (lang == null || lang.trim().isEmpty()) return "de";
         String lower = lang.trim().toLowerCase(Locale.ROOT);

@@ -1968,13 +1968,16 @@ public final class GboardMultiGlideRuntime {
                     }
                     GboardMultiGlideSettings.syncDecoderConstants(context);
                     KineticaDtwDecoder decoder = new KineticaDtwDecoder();
-                    return MultiGlideMultilingualDecoder.decodeAcrossPacks(
+                    List<WordCandidate> decoded = MultiGlideMultilingualDecoder.decodeAcrossPacks(
                             decoder,
                             tokens,
                             packs,
                             session.geometry,
                             prevWord,
                             session.core.textSnapshotAtActionDown);
+                    // MG-17: words removed via the top bar menu are not offered for swipes.
+                    return dev.srwi.gintype.extension.thicctopbar.ThiccTopBarWordBlocklist.filterBlocked(
+                            context, decoded, c -> c.word);
                 } catch (Throwable t) {
                     Log.e(TAG, "decodePort failed", t);
                     return Collections.emptyList();

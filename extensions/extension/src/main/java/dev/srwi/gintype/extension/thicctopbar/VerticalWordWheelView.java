@@ -16,6 +16,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.HorizontalScrollView;
@@ -55,6 +56,26 @@ public class VerticalWordWheelView extends LinearLayout {
 
     public interface OnLayoutScrollSyncListener {
         void onWheelLaidOut(VerticalWordWheelView wheel, int left, int right);
+    }
+
+    /**
+     * Receives a long-press on the wheel's selected word and the rest of that touch stream
+     * (screen coordinates), so a menu can be opened and chosen from in one motion.
+     */
+    public interface WordLongPressHandler {
+        /** Returns true if a menu was opened and should receive the rest of the gesture. */
+        boolean onWordLongPressStart(VerticalWordWheelView wheel, String word, float rawX, float rawY);
+
+        void onWordLongPressMove(float rawX, float rawY);
+
+        void onWordLongPressEnd(float rawX, float rawY, boolean cancelled);
+    }
+
+    private static volatile WordLongPressHandler wordLongPressHandler;
+
+    /** Shared by all wheels; null disables the long-press menu. */
+    public static void setWordLongPressHandler(WordLongPressHandler handler) {
+        wordLongPressHandler = handler;
     }
 
     private final TextView topView;
@@ -114,6 +135,13 @@ public class VerticalWordWheelView extends LinearLayout {
     private boolean hasFlicked = false;
     private boolean isFlickGesture = false;
     private ValueAnimator activeSwapAnimator;
+    private boolean longPressPending = false;
+    private boolean longPressActive = false;
+    private float downRawX = 0f;
+    private float downRawY = 0f;
+    private float lastRawX = 0f;
+    private float lastRawY = 0f;
+    private final Runnable longPressRunnable = this::fireLongPress;
 
     private OnWordCommitListener commitListener;
     private OnWordChangeListener changeListener;
@@ -583,9 +611,31 @@ public class VerticalWordWheelView extends LinearLayout {
                 downY = event.getY();
                 hasFlicked = false;
                 isFlickGesture = false;
+                endLongPress(event, true);
+                downRawX = event.getRawX();
+                downRawY = event.getRawY();
+                lastRawX = downRawX;
+                lastRawY = downRawY;
+                if (wordLongPressHandler != null && getSelectedWord() != null) {
+                    longPressPending = true;
+                    postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+                }
                 return true;
 
             case MotionEvent.ACTION_MOVE:
+                lastRawX = event.getRawX();
+                lastRawY = event.getRawY();
+                if (longPressActive) {
+                    WordLongPressHandler handler = wordLongPressHandler;
+                    if (handler != null) {
+                        handler.onWordLongPressMove(lastRawX, lastRawY);
+                    }
+                    return true;
+                }
+                if (longPressPending && Math.hypot(lastRawX - downRawX, lastRawY - downRawY)
+                        > Math.max(touchSlop, ViewConfiguration.get(getContext()).getScaledTouchSlop())) {
+                    cancelPendingLongPress();
+                }
                 if (hasFlicked) {
                     // Discrete flick already completed for this stroke - do not rotate continuously!
                     return true;
@@ -600,6 +650,7 @@ public class VerticalWordWheelView extends LinearLayout {
                     }
                     hasFlicked = true;
                     isFlickGesture = true;
+                    cancelPendingLongPress();
 
                     boolean flickUp = dY < -touchSlop;
                     if (flickUp) {
@@ -650,6 +701,13 @@ public class VerticalWordWheelView extends LinearLayout {
                 if (parent != null) {
                     parent.requestDisallowInterceptTouchEvent(false);
                 }
+                cancelPendingLongPress();
+                if (longPressActive) {
+                    endLongPress(event, false);
+                    hasFlicked = false;
+                    isFlickGesture = false;
+                    return true;
+                }
                 if (!isFlickGesture) {
                     performClick();
                 }
@@ -663,6 +721,8 @@ public class VerticalWordWheelView extends LinearLayout {
                 if (parent != null) {
                     parent.requestDisallowInterceptTouchEvent(false);
                 }
+                cancelPendingLongPress();
+                endLongPress(event, true);
                 hasFlicked = false;
                 isFlickGesture = false;
                 return true;
@@ -670,6 +730,61 @@ public class VerticalWordWheelView extends LinearLayout {
         }
 
         return super.onTouchEvent(event);
+    }
+
+    private void fireLongPress() {
+        if (!longPressPending) {
+            return;
+        }
+        longPressPending = false;
+        WordLongPressHandler handler = wordLongPressHandler;
+        String word = getSelectedWord();
+        if (handler == null || word == null || hasFlicked) {
+            return;
+        }
+        if (handler.onWordLongPressStart(this, word, lastRawX, lastRawY)) {
+            longPressActive = true;
+            ViewParent parent = getParent();
+            if (parent != null) {
+                parent.requestDisallowInterceptTouchEvent(true);
+            }
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        }
+    }
+
+    private void cancelPendingLongPress() {
+        if (longPressPending) {
+            longPressPending = false;
+            removeCallbacks(longPressRunnable);
+        }
+    }
+
+    private void endLongPress(MotionEvent event, boolean cancelled) {
+        if (!longPressActive) {
+            return;
+        }
+        longPressActive = false;
+        WordLongPressHandler handler = wordLongPressHandler;
+        if (handler != null) {
+            handler.onWordLongPressEnd(event.getRawX(), event.getRawY(), cancelled);
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE) {
+            cancelPendingLongPress();
+            longPressActive = false;
+            ThiccTopBarWordMenu.dismissIfShowing();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelPendingLongPress();
+        longPressActive = false;
+        super.onDetachedFromWindow();
     }
 
     @Override

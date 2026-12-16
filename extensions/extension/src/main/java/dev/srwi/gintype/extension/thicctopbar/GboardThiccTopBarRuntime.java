@@ -1350,6 +1350,12 @@ public final class GboardThiccTopBarRuntime {
                     GboardThiccTopBarSettings.readDoubleTapMultiWordSelect(holderView.getContext()));
             bar.setInvertVerticalSwipe(invertSwipe);
         }
+        Context ctx = holderView.getContext();
+        ThiccTopBarWordBlocklist.snapshot(ctx);
+        VerticalWordWheelView.setWordLongPressHandler(
+                GboardThiccTopBarSettings.readLongPressDictionaryMenu(ctx)
+                        ? ThiccTopBarWordMenu.INSTANCE
+                        : null);
         return bar;
     }
 
@@ -1547,6 +1553,15 @@ public final class GboardThiccTopBarRuntime {
             String currentWord,
             int[] outCenterIndex
     ) {
+        // Words removed via the long-press menu are not offered as alternatives.
+        java.util.Set<String> blocked = ThiccTopBarWordBlocklist.snapshot();
+        if (!blocked.isEmpty()) {
+            List<CandidateItem> kept = ThiccTopBarWordBlocklist.filter(
+                    items, ci -> ci.text, blocked, currentWord);
+            if (kept != items) {
+                items.retainAll(kept);
+            }
+        }
         int currentWordIdx = -1;
         for (int i = 0; i < items.size(); i++) {
             if (currentWord.equalsIgnoreCase(items.get(i).text)) {
