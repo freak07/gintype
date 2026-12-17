@@ -11,6 +11,7 @@ import java.util.List;
 import dev.srwi.gintype.extension.customholdpopups.GboardCustomHoldPopupsSettingsFeature;
 import dev.srwi.gintype.extension.thicctopbar.GboardThiccTopBarSettingsFeature;
 import dev.srwi.gintype.extension.multiglide.GboardMultiGlideSettingsFeature;
+import dev.srwi.gintype.extension.personaldictionary.GinTypePersonalDictionarySettingsFeature;
 import dev.srwi.gintype.extension.typingeffects.GboardTypingEffectsSettingsFeature;
 
 public final class GboardPatchesSettingsFeatureRegistry {
@@ -34,7 +35,8 @@ public final class GboardPatchesSettingsFeatureRegistry {
                 new GboardMultiGlideSettingsFeature(context),
                 new GboardThiccTopBarSettingsFeature(context),
                 new GboardTypingEffectsSettingsFeature(context),
-                new GboardCustomHoldPopupsSettingsFeature(context)));
+                new GboardCustomHoldPopupsSettingsFeature(context),
+                new GinTypePersonalDictionarySettingsFeature(context)));
     }
 
     private static void addIfAvailable(Context context,

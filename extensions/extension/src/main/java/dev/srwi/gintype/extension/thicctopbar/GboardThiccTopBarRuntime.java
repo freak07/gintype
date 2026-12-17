@@ -1352,6 +1352,7 @@ public final class GboardThiccTopBarRuntime {
         }
         Context ctx = holderView.getContext();
         ThiccTopBarWordBlocklist.snapshot(ctx);
+        dev.srwi.gintype.extension.personaldictionary.GinTypePersonalDictionary.importance(ctx);
         VerticalWordWheelView.setWordLongPressHandler(
                 GboardThiccTopBarSettings.readLongPressDictionaryMenu(ctx)
                         ? ThiccTopBarWordMenu.INSTANCE

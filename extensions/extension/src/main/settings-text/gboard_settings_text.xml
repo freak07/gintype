@@ -198,7 +198,85 @@
         <translation locale="en">Long-press word for dictionary menu</translation>
         </string>
     <string name="gboard_patches_thicc_top_bar_long_press_menu_summary">
-        <translation locale="en">Long-press a word, then slide onto an option and release to add it to or remove it from your dictionary</translation>
+        <translation locale="en">Long-press a word, then slide onto an option and release: set how likely it is to be picked, or add it to or remove it from your dictionary</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_title">
+        <translation locale="en">Personal dictionary</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_summary">
+        <translation locale="en">Your added and removed words, word likeliness, and a backup of what GinType learned</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_section_backup">
+        <translation locale="en">Backup</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_export_title">
+        <translation locale="en">Export dictionary</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_export_summary">
+        <translation locale="en">Save added and removed words, likeliness and learned typing data to a file you choose</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_export_done">
+        <translation locale="en">Personal dictionary exported</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_import_title">
+        <translation locale="en">Import dictionary</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_import_summary">
+        <translation locale="en">Merge a GinType dictionary file into this keyboard; nothing here is deleted</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_import_done">
+        <translation locale="en">Imported %1$d added words, %2$d likeliness settings, %3$d removed words and %4$d learned entries</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_import_failed">
+        <translation locale="en">That file isn\'t a GinType personal dictionary</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_section_added">
+        <translation locale="en">Added words</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_empty_title">
+        <translation locale="en">No added words yet</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_empty_summary">
+        <translation locale="en">Long-press a word in the top bar and choose “Add to dictionary”</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_section_likeliness">
+        <translation locale="en">Likeliness</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_section_removed">
+        <translation locale="en">Removed words</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_section_learned">
+        <translation locale="en">Learned from typing</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_learned_summary">
+        <translation locale="en">%1$d words and %2$d word pairs learned</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_clear_learned_title">
+        <translation locale="en">Clear learned data</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_clear_learned_summary">
+        <translation locale="en">Forget what MultiGlide learned from your typing. Added words and likeliness stay.</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_clear_learned_confirm">
+        <translation locale="en">Forget all words and word pairs MultiGlide learned from your typing?</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_clear_learned_done">
+        <translation locale="en">Learned data cleared</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_action_likeliness">
+        <translation locale="en">Set likeliness</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_action_delete">
+        <translation locale="en">Delete from dictionary</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_action_reset">
+        <translation locale="en">Reset likeliness to normal</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_action_allow">
+        <translation locale="en">Allow this word again</translation>
+        </string>
+    <string name="gboard_patches_personal_dictionary_likeliness_dialog_title">
+        <translation locale="en">Likeliness of</translation>
         </string>
     <string name="gboard_patches_section_settings">
         <translation locale="en">Settings</translation>

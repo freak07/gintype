@@ -88,6 +88,15 @@ public final class MultiGlideAdaptiveTuner {
         }
     }
 
+    /** Re-reads the history from preferences, e.g. after a backup was imported. */
+    public synchronized void reload(SharedPreferences preferences) {
+        accepted.clear();
+        corrections.clear();
+        adjustmentCount = 0;
+        loadedFromPrefs = false;
+        ensureLoaded(preferences);
+    }
+
     public synchronized Stats getStats(SharedPreferences preferences) {
         ensureLoaded(preferences);
         return new Stats(accepted.size(), corrections.size(), adjustmentCount);

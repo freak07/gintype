@@ -23,6 +23,8 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import dev.srwi.gintype.extension.personaldictionary.GinTypePersonalDictionary;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -72,6 +74,57 @@ public class VerticalWordWheelView extends LinearLayout {
     }
 
     private static volatile WordLongPressHandler wordLongPressHandler;
+
+    /** Wheels currently attached, so importance changes can redraw their indicators. */
+    private static final java.util.Set<VerticalWordWheelView> ATTACHED_WHEELS =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private static final Runnable IMPORTANCE_LISTENER = VerticalWordWheelView::refreshAttachedWheels;
+
+    static {
+        GinTypePersonalDictionary.addChangeListener(IMPORTANCE_LISTENER);
+    }
+
+    private static void refreshAttachedWheels() {
+        final java.util.List<VerticalWordWheelView> wheels;
+        synchronized (ATTACHED_WHEELS) {
+            wheels = new java.util.ArrayList<>(ATTACHED_WHEELS);
+        }
+        for (VerticalWordWheelView wheel : wheels) {
+            if (wheel != null) {
+                wheel.post(wheel::updateDisplay);
+            }
+        }
+    }
+
+    /** The word plus a small importance marker (e.g. "▲2") when the user set one. */
+    private CharSequence decorate(String word) {
+        if (word == null || word.isEmpty()) {
+            return word;
+        }
+        int level = GinTypePersonalDictionary.importanceOf(word);
+        String marker = ThiccTopBarWordMenu.indicatorText(level);
+        if (marker.isEmpty()) {
+            return word;
+        }
+        boolean dark = (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        int color = level > 0
+                ? (dark ? 0xFF81C995 : 0xFF188038)
+                : (dark ? 0xFFF6AEA9 : 0xFFC5221F);
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(word);
+        sb.append('\u2009');
+        int start = sb.length();
+        sb.append(marker);
+        int end = sb.length();
+        sb.setSpan(new android.text.style.RelativeSizeSpan(0.5f), start, end,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.SuperscriptSpan(), start, end,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(color), start, end,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
+    }
 
     /** Shared by all wheels; null disables the long-press menu. */
     public static void setWordLongPressHandler(WordLongPressHandler handler) {
@@ -191,6 +244,9 @@ public class VerticalWordWheelView extends LinearLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        synchronized (ATTACHED_WHEELS) {
+            ATTACHED_WHEELS.add(this);
+        }
         updateColors();
         post(this::updateColors);
     }
@@ -422,7 +478,7 @@ public class VerticalWordWheelView extends LinearLayout {
             String word = alternatives.get(0);
             topView.setText("");
             topView.setVisibility(View.INVISIBLE);
-            centerView.setText(word);
+            centerView.setText(decorate(word));
             centerView.setVisibility(View.VISIBLE);
             bottomView.setText("");
             bottomView.setVisibility(View.INVISIBLE);
@@ -433,11 +489,11 @@ public class VerticalWordWheelView extends LinearLayout {
         if (size == 2) {
             int other = (selectedIndex == 0) ? 1 : 0;
             String centerWord = alternatives.get(selectedIndex);
-            topView.setText(alternatives.get(other));
+            topView.setText(decorate(alternatives.get(other)));
             topView.setVisibility(View.VISIBLE);
-            centerView.setText(centerWord);
+            centerView.setText(decorate(centerWord));
             centerView.setVisibility(View.VISIBLE);
-            bottomView.setText(alternatives.get(other));
+            bottomView.setText(decorate(alternatives.get(other)));
             bottomView.setVisibility(View.VISIBLE);
             setContentDescription(centerWord);
             return;
@@ -448,14 +504,14 @@ public class VerticalWordWheelView extends LinearLayout {
         int next = (selectedIndex + 1) % size;
         String centerWord = alternatives.get(selectedIndex);
 
-        topView.setText(alternatives.get(prev));
+        topView.setText(decorate(alternatives.get(prev)));
         topView.setVisibility(View.VISIBLE);
 
-        centerView.setText(centerWord);
+        centerView.setText(decorate(centerWord));
         setContentDescription(centerWord);
         centerView.setVisibility(View.VISIBLE);
 
-        bottomView.setText(alternatives.get(next));
+        bottomView.setText(decorate(alternatives.get(next)));
         bottomView.setVisibility(View.VISIBLE);
     }
 
@@ -782,6 +838,9 @@ public class VerticalWordWheelView extends LinearLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        synchronized (ATTACHED_WHEELS) {
+            ATTACHED_WHEELS.remove(this);
+        }
         cancelPendingLongPress();
         longPressActive = false;
         super.onDetachedFromWindow();

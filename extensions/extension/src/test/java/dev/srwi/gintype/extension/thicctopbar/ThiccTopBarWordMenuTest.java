@@ -50,13 +50,34 @@ public final class ThiccTopBarWordMenuTest {
     }
 
     @Test
-    public void hitTestMatchesRowsByHeightWithHorizontalSlack() {
-        int[] tops = {100, 150};
-        int[] bottoms = {150, 200};
-        assertEquals(0, ThiccTopBarWordMenu.hitTest(50, 120, tops, bottoms, 40, 300, 48));
-        assertEquals(1, ThiccTopBarWordMenu.hitTest(330, 160, tops, bottoms, 40, 300, 48));
-        assertEquals(-1, ThiccTopBarWordMenu.hitTest(360, 160, tops, bottoms, 40, 300, 48));
-        assertEquals(-1, ThiccTopBarWordMenu.hitTest(100, 90, tops, bottoms, 40, 300, 48));
-        assertEquals(-1, ThiccTopBarWordMenu.hitTest(100, 200, tops, bottoms, 40, 300, 48));
+    public void hitTestReturnsFirstContainingRect() {
+        int[][] rects = {
+                {0, 100, 50, 144},   // stepper cell
+                {50, 100, 100, 144}, // stepper cell
+                {-48, 150, 348, 200} // full-width option with slack
+        };
+        assertEquals(0, ThiccTopBarWordMenu.hitTest(10, 120, rects));
+        assertEquals(1, ThiccTopBarWordMenu.hitTest(50, 120, rects));
+        assertEquals(2, ThiccTopBarWordMenu.hitTest(-20, 160, rects));
+        assertEquals(-1, ThiccTopBarWordMenu.hitTest(10, 146, rects));
+        assertEquals(-1, ThiccTopBarWordMenu.hitTest(400, 160, rects));
+    }
+
+    @Test
+    public void stepperCellsMapToLevelsMinusThreeToPlusThree() {
+        assertEquals(7, ThiccTopBarWordMenu.CELL_COUNT);
+        assertEquals(-3, ThiccTopBarWordMenu.levelForCell(0));
+        assertEquals(0, ThiccTopBarWordMenu.levelForCell(3));
+        assertEquals(3, ThiccTopBarWordMenu.levelForCell(6));
+        assertEquals("+2", ThiccTopBarWordMenu.levelText(2));
+        assertEquals("\u22121", ThiccTopBarWordMenu.levelText(-1));
+    }
+
+    @Test
+    public void indicatorShowsDirectionAndStrength() {
+        assertEquals("", ThiccTopBarWordMenu.indicatorText(0));
+        assertEquals("\u25B2", ThiccTopBarWordMenu.indicatorText(1));
+        assertEquals("\u25B23", ThiccTopBarWordMenu.indicatorText(3));
+        assertEquals("\u25BC2", ThiccTopBarWordMenu.indicatorText(-2));
     }
 }

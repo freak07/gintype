@@ -1976,8 +1976,13 @@ public final class GboardMultiGlideRuntime {
                             prevWord,
                             session.core.textSnapshotAtActionDown);
                     // MG-17: words removed via the top bar menu are not offered for swipes.
-                    return dev.srwi.gintype.extension.thicctopbar.ThiccTopBarWordBlocklist.filterBlocked(
-                            context, decoded, c -> c.word);
+                    List<WordCandidate> allowed =
+                            dev.srwi.gintype.extension.thicctopbar.ThiccTopBarWordBlocklist.filterBlocked(
+                                    context, decoded, c -> c.word);
+                    // MG-17: user-set importance reorders the candidates.
+                    return MultiGlideImportance.rerank(allowed, w ->
+                            dev.srwi.gintype.extension.personaldictionary.GinTypePersonalDictionary
+                                    .importanceOf(context, w));
                 } catch (Throwable t) {
                     Log.e(TAG, "decodePort failed", t);
                     return Collections.emptyList();

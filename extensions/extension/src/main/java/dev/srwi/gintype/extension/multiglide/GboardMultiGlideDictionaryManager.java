@@ -23,6 +23,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 
+import dev.srwi.gintype.extension.personaldictionary.PersonalDictionaryBackup;
+
 /**
  * Manages MultiGlide prefix Tries and BigramTables extracted at runtime directly from
  * Gboard's installed/downloaded Delight5 {@code .lm} language models, layered with
@@ -87,6 +89,28 @@ public final class GboardMultiGlideDictionaryManager {
     private static final Map<String, Long> LAST_MISS_MS = new ConcurrentHashMap<>();
     private static final Map<String, Long> LAST_REFRESH_PROBE_MS = new ConcurrentHashMap<>();
     private static final Map<String, Integer> COMMIT_COUNTS = new ConcurrentHashMap<>();
+    /** countKey -> spelling to learn (dictionary casing, MG-17). */
+    private static final Map<String, String> COMMIT_FORMS = new ConcurrentHashMap<>();
+    /** "lang|prev|next" (lowercase) -> commits. */
+    private static final Map<String, Integer> LEARNED_BIGRAMS = new ConcurrentHashMap<>();
+    /** Language keys whose loaded pack must be rebuilt at the next refresh probe. */
+    private static final java.util.Set<String> FORCE_REBUILD = ConcurrentHashMap.newKeySet();
+    private static final int LEARNED_BIGRAM_WEIGHT = 50;
+    private static final int MAX_LEARNED_WORDS = 20000;
+    private static final int MAX_LEARNED_BIGRAMS = 40000;
+    private static final String LEARNING_FILE_NAME = "gintype_multiglide_learning.txt";
+    private static final long LEARNING_SAVE_DELAY_MS = 5000L;
+    private static final Object LEARNING_LOCK = new Object();
+    private static volatile File learningFile;
+    private static volatile boolean learningLoaded;
+    private static final java.util.concurrent.atomic.AtomicBoolean LEARNING_SAVE_SCHEDULED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static final java.util.concurrent.ScheduledExecutorService LEARNING_SAVER =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "GinTypeLearningSaver");
+                t.setDaemon(true);
+                return t;
+            });
     private static final Object REFLECTION_LOCK = new Object();
     private static final ExecutorService LOADER_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "GboardMultiGlideDictLoader");
@@ -411,7 +435,8 @@ public final class GboardMultiGlideDictionaryManager {
                 LanguagePack current = PACKS.get(key);
                 if (onlyIfFileChanged && current != null && current.hasDedicatedUmlauts == hasDedicatedUmlauts) {
                     File liveLm = resolveLmFile(appContext, key);
-                    if (liveLm == null || current.matches(liveLm, hasDedicatedUmlauts)) {
+                    if (!FORCE_REBUILD.contains(key)
+                            && (liveLm == null || current.matches(liveLm, hasDedicatedUmlauts))) {
                         return current;
                     }
                 } else if (!onlyIfFileChanged && current != null && current.hasDedicatedUmlauts == hasDedicatedUmlauts) {
@@ -421,6 +446,7 @@ public final class GboardMultiGlideDictionaryManager {
                 LanguagePack loaded = buildLanguagePack(appContext, key, hasDedicatedUmlauts);
                 if (loaded != null) {
                     PACKS.put(key, loaded);
+                    FORCE_REBUILD.remove(key);
                     LAST_MISS_MS.remove(key);
                     LAST_REFRESH_PROBE_MS.put(key, System.currentTimeMillis());
                     return loaded;
@@ -457,7 +483,9 @@ public final class GboardMultiGlideDictionaryManager {
         long startNs = System.nanoTime();
         GboardLmReader.LmDictionaries dicts = GboardLmReader.read(lmFile, key, hasDedicatedUmlauts);
         loadUserDictionaryIntoTrie(context, dicts.trie, key, hasDedicatedUmlauts);
+        ensureLearningLoaded(context);
         applyRecordedCommits(dicts.trie, key, hasDedicatedUmlauts);
+        applyRecordedBigrams(dicts.bigrams, key);
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Log.i(TAG, "Loaded Gboard LM for '" + key + "' from " + lmFile.getName()
@@ -723,11 +751,23 @@ public final class GboardMultiGlideDictionaryManager {
         for (Map.Entry<String, Integer> entry : COMMIT_COUNTS.entrySet()) {
             if (!entry.getKey().startsWith(prefix)) continue;
             if (entry.getValue() < KineticaConstants.PERSONAL_MERGE_MIN_COUNT) continue;
-            String word = entry.getKey().substring(prefix.length());
+            String word = COMMIT_FORMS.getOrDefault(
+                    entry.getKey(), entry.getKey().substring(prefix.length()));
             int existingFreq = trie.lookupFrequency(word);
             int freqByte = Math.min(255, Math.max(128, existingFreq + 8));
             MultiGlideDictionaryLoader.insertWordIntoTrie(
                     trie, word, freqByte, false, key, hasDedicatedUmlauts);
+        }
+    }
+
+    private static void applyRecordedBigrams(MultiGlideBigramTable bigrams, String key) {
+        if (bigrams == null) return;
+        String prefix = key + "|";
+        for (Map.Entry<String, Integer> entry : LEARNED_BIGRAMS.entrySet()) {
+            if (!entry.getKey().startsWith(prefix)) continue;
+            String[] parts = entry.getKey().substring(prefix.length()).split("\\|", 2);
+            if (parts.length != 2) continue;
+            bigrams.put(parts[0], parts[1], LEARNED_BIGRAM_WEIGHT * Math.max(1, entry.getValue()));
         }
     }
 
@@ -790,6 +830,14 @@ public final class GboardMultiGlideDictionaryManager {
 
         String countKey = key + "|" + committedWord.toLowerCase(Locale.ROOT);
         int commits = COMMIT_COUNTS.merge(countKey, 1, Integer::sum);
+        COMMIT_FORMS.put(countKey, committedWord);
+        if (prevWord != null && !prevWord.isEmpty()
+                && PersonalDictionaryBackup.valid(prevWord)
+                && PersonalDictionaryBackup.valid(committedWord)) {
+            LEARNED_BIGRAMS.merge(
+                    PersonalDictionaryBackup.bigramKey(key, prevWord, committedWord), 1, Integer::sum);
+        }
+        scheduleLearningSave();
         if (pack == null) return;
 
         boolean learnWord = commits >= KineticaConstants.PERSONAL_MERGE_MIN_COUNT;
@@ -851,11 +899,167 @@ public final class GboardMultiGlideDictionaryManager {
         }
     }
 
-    /** Drops session learning for a word the user removed, so it is not boosted again (MG-17). */
+    /** Drops learning for a word the user removed, so it is not boosted again (MG-17). */
     public static void forgetLearnedWord(String word) {
         if (word == null || word.isEmpty()) return;
         String suffix = "|" + word.toLowerCase(Locale.ROOT);
         COMMIT_COUNTS.keySet().removeIf(k -> k.endsWith(suffix));
+        COMMIT_FORMS.keySet().removeIf(k -> k.endsWith(suffix));
+        LEARNED_BIGRAMS.keySet().removeIf(k -> k.endsWith(suffix));
+        scheduleLearningSave();
+    }
+
+    /** Rebuilds loaded packs in the background, e.g. after learning was cleared or imported. */
+    public static void invalidateLoadedPacks() {
+        FORCE_REBUILD.addAll(PACKS.keySet());
+        LAST_REFRESH_PROBE_MS.clear();
+    }
+
+    // ---- Persistent learning (MG-17) ------------------------------------------------------
+
+    /** Loads saved learning once; later commits merge into it. */
+    public static void ensureLearningLoaded(Context context) {
+        if (learningLoaded || context == null) return;
+        synchronized (LEARNING_LOCK) {
+            if (learningLoaded) return;
+            File file = learningFile(context);
+            if (file != null && file.isFile()) {
+                try {
+                    byte[] data = java.nio.file.Files.readAllBytes(file.toPath());
+                    mergeLearning(PersonalDictionaryBackup.parse(
+                            new String(data, java.nio.charset.StandardCharsets.UTF_8)));
+                } catch (Throwable t) {
+                    Log.w(TAG, "Learning file ignored: " + t.getMessage());
+                }
+            }
+            learningLoaded = true;
+        }
+    }
+
+    /** Learned words and word pairs, for export. */
+    public static PersonalDictionaryBackup exportLearning(Context context) {
+        ensureLearningLoaded(context);
+        PersonalDictionaryBackup out = new PersonalDictionaryBackup();
+        synchronized (LEARNING_LOCK) {
+            for (Map.Entry<String, Integer> e : COMMIT_COUNTS.entrySet()) {
+                String form = COMMIT_FORMS.get(e.getKey());
+                out.learned.put(e.getKey(), new PersonalDictionaryBackup.Learned(
+                        e.getValue(), form != null ? form : e.getKey().substring(e.getKey().indexOf('|') + 1)));
+            }
+            out.bigrams.putAll(LEARNED_BIGRAMS);
+        }
+        return out;
+    }
+
+    /** Merges imported learning (keeps the higher count) and rebuilds loaded packs. */
+    public static void importLearning(Context context, PersonalDictionaryBackup backup) {
+        if (backup == null) return;
+        ensureLearningLoaded(context);
+        mergeLearning(backup);
+        saveLearningNow();
+        invalidateLoadedPacks();
+    }
+
+    public static int learnedWordCount(Context context) {
+        ensureLearningLoaded(context);
+        return COMMIT_COUNTS.size();
+    }
+
+    public static int learnedBigramCount(Context context) {
+        ensureLearningLoaded(context);
+        return LEARNED_BIGRAMS.size();
+    }
+
+    /** Forgets everything MultiGlide learned from typing and rebuilds loaded packs without it. */
+    public static void clearLearning(Context context) {
+        ensureLearningLoaded(context);
+        synchronized (LEARNING_LOCK) {
+            COMMIT_COUNTS.clear();
+            COMMIT_FORMS.clear();
+            LEARNED_BIGRAMS.clear();
+        }
+        saveLearningNow();
+        invalidateLoadedPacks();
+    }
+
+    private static void mergeLearning(PersonalDictionaryBackup backup) {
+        synchronized (LEARNING_LOCK) {
+            for (Map.Entry<String, PersonalDictionaryBackup.Learned> e : backup.learned.entrySet()) {
+                PersonalDictionaryBackup.Learned l = e.getValue();
+                if (l == null || l.count <= 0) continue;
+                COMMIT_COUNTS.merge(e.getKey(), l.count, Math::max);
+                if (l.form != null && !COMMIT_FORMS.containsKey(e.getKey())) {
+                    COMMIT_FORMS.put(e.getKey(), l.form);
+                }
+            }
+            for (Map.Entry<String, Integer> e : backup.bigrams.entrySet()) {
+                if (e.getValue() == null || e.getValue() <= 0) continue;
+                LEARNED_BIGRAMS.merge(e.getKey(), e.getValue(), Math::max);
+            }
+        }
+    }
+
+    private static File learningFile(Context context) {
+        File file = learningFile;
+        if (file == null && context != null) {
+            Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            file = new File(app.getFilesDir(), LEARNING_FILE_NAME);
+            learningFile = file;
+        }
+        return file;
+    }
+
+    private static void scheduleLearningSave() {
+        if (learningFile == null) return;
+        if (LEARNING_SAVE_SCHEDULED.compareAndSet(false, true)) {
+            LEARNING_SAVER.schedule(() -> {
+                LEARNING_SAVE_SCHEDULED.set(false);
+                saveLearningNow();
+            }, LEARNING_SAVE_DELAY_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private static void saveLearningNow() {
+        File file = learningFile;
+        if (file == null || !learningLoaded) return;
+        String text;
+        synchronized (LEARNING_LOCK) {
+            trimLearning();
+            PersonalDictionaryBackup snapshot = new PersonalDictionaryBackup();
+            for (Map.Entry<String, Integer> e : COMMIT_COUNTS.entrySet()) {
+                String form = COMMIT_FORMS.get(e.getKey());
+                snapshot.learned.put(e.getKey(), new PersonalDictionaryBackup.Learned(
+                        e.getValue(), form != null ? form : e.getKey().substring(e.getKey().indexOf('|') + 1)));
+            }
+            snapshot.bigrams.putAll(LEARNED_BIGRAMS);
+            text = snapshot.serialize();
+        }
+        try {
+            File tmp = new File(file.getPath() + ".tmp");
+            java.nio.file.Files.write(tmp.toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!tmp.renameTo(file)) {
+                java.nio.file.Files.write(file.toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                tmp.delete();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Saving learning failed: " + t.getMessage());
+        }
+    }
+
+    /** Keeps the most-used entries when the maps grow past their caps. */
+    private static void trimLearning() {
+        trimMap(COMMIT_COUNTS, MAX_LEARNED_WORDS);
+        COMMIT_FORMS.keySet().retainAll(COMMIT_COUNTS.keySet());
+        trimMap(LEARNED_BIGRAMS, MAX_LEARNED_BIGRAMS);
+    }
+
+    private static void trimMap(Map<String, Integer> map, int cap) {
+        if (map.size() <= cap) return;
+        List<Map.Entry<String, Integer>> entries = new ArrayList<>(map.entrySet());
+        entries.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        for (int i = cap; i < entries.size(); i++) {
+            map.remove(entries.get(i).getKey());
+        }
     }
 
     /** Frequency written for words added through the top bar menu (UserDictionary scale 1..255). */
