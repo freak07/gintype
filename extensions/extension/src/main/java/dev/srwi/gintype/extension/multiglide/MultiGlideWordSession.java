@@ -830,6 +830,29 @@ final class MultiGlideWordSession {
     String lastCommittedLearnForm = null;
     List<String> currentAlternativeWords = null;
     String promotedTapPrefix = null;
+
+    /**
+     * MG-08/MG-09: the smart tap+swipe split that started the current word ("an" + " " + "der"),
+     * kept so the split can be re-checked when a further stroke continues the word.
+     */
+    SplitUndo activeSplit = null;
+
+    static final class SplitUndo {
+        final String leftWord;
+        final List<MultiGlideInputToken> leftTaps;
+        final String tapBaseline;
+        final String prevWordBeforePrefix;
+        /** Word baseline right after the split preview; the split is only re-checked while it holds. */
+        String wordBaseline;
+
+        SplitUndo(String leftWord, List<MultiGlideInputToken> leftTaps, String tapBaseline,
+                String prevWordBeforePrefix) {
+            this.leftWord = leftWord;
+            this.leftTaps = leftTaps;
+            this.tapBaseline = tapBaseline;
+            this.prevWordBeforePrefix = prevWordBeforePrefix;
+        }
+    }
     boolean autospaceInserted = false;
     String autospaceSnapshot = null;
     boolean autospaceTimerPending = false;
@@ -888,6 +911,7 @@ final class MultiGlideWordSession {
         autospaceTimerPending = false;
         stockSwipeAutospacePending = false;
         wordTokens.clear();
+        activeSplit = null;
         currentComposingWord = null;
         currentComposingDictWord = null;
         currentAlternativeWords = null;
@@ -1544,11 +1568,20 @@ final class MultiGlideWordSession {
                                 : tailSnapshot((tapBaseline != null ? tapBaseline : "")
                                         + rawPrefix.substring(0, cut));
                         List<MultiGlideInputToken> remainingRightTaps = new ArrayList<>();
+                        List<MultiGlideInputToken> leftTaps = new ArrayList<>();
                         if (cut < rawPrefix.length() && rawPrefix.length() == tapTokens.size()) {
                             for (int i = cut; i < tapTokens.size(); i++) {
                                 remainingRightTaps.add(tapTokens.get(i));
                             }
+                            for (int i = 0; i < cut; i++) {
+                                leftTaps.add(tapTokens.get(i));
+                            }
+                        } else if (cut == rawPrefix.length()) {
+                            leftTaps.addAll(tapTokens);
                         }
+                        SplitUndo splitUndo = leftTaps.isEmpty() ? null : new SplitUndo(
+                                rawPrefix.substring(0, cut), leftTaps, tapBaseline,
+                                prevWordBeforePrefix);
                         passiveTapBuffer.clear();
                         singleTouchCombineBuffer.clear();
                         multiGlideTakeoverActive = true;
@@ -1571,6 +1604,10 @@ final class MultiGlideWordSession {
                                 eval.splitCandidates,
                                 splitBaseline,
                                 true);
+                        if (splitUndo != null) {
+                            splitUndo.wordBaseline = textSnapshotAtActionDown;
+                            activeSplit = splitUndo;
+                        }
                         if (settings.autoSpaceEnabled) {
                             if (callbacks != null) {
                                 callbacks.onCancelAutospaceTimer();
@@ -1667,6 +1704,13 @@ final class MultiGlideWordSession {
             wordTokens.addAll(completedTokens);
             completedTokens.clear();
 
+            if (wasMultiGlideWordActive && settings.smartTapSwipeSplitEnabled) {
+                List<WordCandidate> rejoined = recheckSplitOnContinuation(decoder);
+                if (rejoined != null) {
+                    preDecodedCandidates = rejoined;
+                }
+            }
+
             decodeAndPreview(
                     settings,
                     editor,
@@ -1690,6 +1734,49 @@ final class MultiGlideWordSession {
             handleStockFallback(
                     eventTimeMs, settings, editor, hasSwipe, false, callbacks, null, null, null, null);
         }
+    }
+
+    /**
+     * MG-08/MG-09: a smart split is decided after the first swipe ("an" + "der" reads as
+     * "an der"). When a further stroke continues the split-off word, decide again with all
+     * strokes; if the tapped prefix plus the whole word now reads better ("Änderung" vs "an" +
+     * "Deutung"), undo the split: the taps rejoin the word and the word's baseline moves back
+     * before them, so the preview replaces "an " and the composing word.
+     *
+     * @return the combined candidates when the split was undone, else {@code null}
+     */
+    private List<WordCandidate> recheckSplitOnContinuation(DecodePort decoder) {
+        SplitUndo split = activeSplit;
+        if (split == null || decoder == null || wordTokens.isEmpty()) {
+            return null;
+        }
+        if (split.wordBaseline == null || !split.wordBaseline.equals(textSnapshotAtActionDown)) {
+            activeSplit = null;
+            return null;
+        }
+        List<String> langs = decoder.activeLanguages();
+        if (langs == null || langs.isEmpty()) {
+            langs = java.util.Collections.singletonList(decoder.activeLanguage());
+        }
+        List<MultiGlideInputToken> combinedTokens =
+                new ArrayList<>(split.leftTaps.size() + wordTokens.size());
+        combinedTokens.addAll(split.leftTaps);
+        combinedTokens.addAll(wordTokens);
+        List<WordCandidate> combined = decoder.decode(combinedTokens, split.prevWordBeforePrefix);
+        List<WordCandidate> continued = decoder.decode(
+                wordTokens, SmartTapSwipeSplitJudge.contextForm(split.leftWord, langs));
+        int leftFreq = decoder.lookupWordFrequency(split.leftWord);
+        float leftBigram = decoder.lookupBigramScore(split.prevWordBeforePrefix, split.leftWord);
+        if (combined == null || combined.isEmpty()
+                || SmartTapSwipeSplitJudge.shouldSplit(
+                        split.leftWord, langs, leftFreq, leftBigram, combined, continued)) {
+            return null;
+        }
+        activeSplit = null;
+        wordTokens.addAll(0, split.leftTaps);
+        lastPromotedPassiveCount += split.leftTaps.size();
+        textSnapshotAtActionDown = split.tapBaseline;
+        return combined;
     }
 
     private void handleStockFallback(

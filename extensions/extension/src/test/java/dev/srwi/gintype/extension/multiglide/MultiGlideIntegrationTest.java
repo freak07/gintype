@@ -1,6 +1,7 @@
 package dev.srwi.gintype.extension.multiglide;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -1456,6 +1457,91 @@ public class MultiGlideIntegrationTest {
         performStockTap('o', 2060L, splitOn, germanDecoder);
         performSingleSwipe(2120L, splitOn, germanDecoder);
         assertEquals("so gut so gut", editor.text());
+    }
+
+    /**
+     * From a user trace: tap "a" "n", one-thumb swipe "der" -> split into "an der"; the other
+     * thumb's swipe then continues the word. The split is re-checked with all strokes and
+     * undone when the tapped prefix plus the whole word reads better ("Änderung").
+     */
+    @Test
+    public void smartTapSwipeSplitIsUndoneWhenContinuationReadsBetterCombined() {
+        SettingsSnapshot splitOn = new SettingsSnapshot(
+                true, true, 300, 150, true, false, 750,
+                GboardMultiGlideSettings.DEFAULT_BACKSPACE_MODE, true);
+        DecodePort decoder = new DecodePort() {
+            @Override
+            public List<WordCandidate> decode(List<MultiGlideInputToken> tokens, String prevWord) {
+                int taps = 0;
+                for (MultiGlideInputToken t : tokens) {
+                    if (t.kind == MultiGlideInputToken.Kind.TAP) taps++;
+                }
+                int swipes = tokens.size() - taps;
+                if (taps == 2 && swipes == 1) return Collections.singletonList(cand("ander", 0.20f));
+                if (taps == 0 && swipes == 1) return Collections.singletonList(cand("der", 0.90f));
+                if (taps == 2 && swipes == 2) return Collections.singletonList(cand("Änderung", 0.90f));
+                if (taps == 0 && swipes == 2) return Collections.singletonList(cand("Deutung", 0.30f));
+                return Collections.emptyList();
+            }
+
+            @Override
+            public String activeLanguage() {
+                return "de";
+            }
+
+            @Override
+            public int lookupWordFrequency(String word) {
+                return "an".equalsIgnoreCase(word) ? 220 : 0;
+            }
+        };
+
+        editor.stockType("Die ");
+        performStockTap('a', 1000L, splitOn, decoder);
+        performStockTap('n', 1060L, splitOn, decoder);
+        performSingleSwipe(1120L, splitOn, decoder);
+        assertEquals("Die an der", editor.text());
+
+        // Continuation swipe of the split-off word: the split no longer holds.
+        performSingleSwipe(1260L, splitOn, decoder);
+        assertEquals("Die Änderung", editor.text());
+        assertNull(session.activeSplit);
+    }
+
+    @Test
+    public void smartTapSwipeSplitIsKeptWhenContinuationStillReadsBetterSplit() {
+        SettingsSnapshot splitOn = new SettingsSnapshot(
+                true, true, 300, 150, true, false, 750,
+                GboardMultiGlideSettings.DEFAULT_BACKSPACE_MODE, true);
+        DecodePort decoder = new DecodePort() {
+            @Override
+            public List<WordCandidate> decode(List<MultiGlideInputToken> tokens, String prevWord) {
+                int taps = 0;
+                for (MultiGlideInputToken t : tokens) {
+                    if (t.kind == MultiGlideInputToken.Kind.TAP) taps++;
+                }
+                int swipes = tokens.size() - taps;
+                if (taps == 0 && swipes == 1) return Collections.singletonList(cand("gut", 0.90f));
+                if (taps == 0 && swipes == 2) return Collections.singletonList(cand("gute", 0.90f));
+                return Collections.singletonList(cand("sogut", 0.10f));
+            }
+
+            @Override
+            public String activeLanguage() {
+                return "de";
+            }
+
+            @Override
+            public int lookupWordFrequency(String word) {
+                return "so".equalsIgnoreCase(word) ? 140 : 0;
+            }
+        };
+
+        performStockTap('s', 1000L, splitOn, decoder);
+        performStockTap('o', 1060L, splitOn, decoder);
+        performSingleSwipe(1120L, splitOn, decoder);
+        assertEquals("so gut", editor.text());
+        performSingleSwipe(1260L, splitOn, decoder);
+        assertEquals("so gute", editor.text());
     }
 
     @Test
