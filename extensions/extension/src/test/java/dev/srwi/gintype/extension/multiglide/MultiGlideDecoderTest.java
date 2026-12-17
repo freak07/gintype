@@ -477,6 +477,231 @@ public class MultiGlideDecoderTest {
         assertEquals("und", results.get(0).word.toLowerCase(java.util.Locale.ROOT));
     }
 
+    /**
+     * Two-thumb "glaube" from a user trace (left g→a→e, right l→u→b) fits "glaube" at d≈0.45,
+     * while "gelb" fits at d≈1.3. With the 0.5 saturation cap both fits scored almost the same,
+     * and the more frequent "gelb" won; two-thumb swipes now use the wider cap.
+     */
+    @Test
+    public void twoThumbSwipeKeepsWellFittingWordOverFrequentPoorFit() {
+        MultiGlideGeometry userGeometry = traceKeyboardGeometry();
+        MultiGlideDictionaryLoader.insertWordIntoTrie(trie, "glaube", 124, false, "de", false);
+        MultiGlideDictionaryLoader.insertWordIntoTrie(trie, "Glaube", 125, true, "de", false);
+        MultiGlideDictionaryLoader.insertWordIntoTrie(trie, "gelb", 141, false, "de", false);
+        MultiGlideDictionaryLoader.insertWordIntoTrie(trie, "Höhe", 136, true, "de", false);
+        MultiGlideDictionaryLoader.insertWordIntoTrie(trie, "hohe", 135, false, "de", false);
+        MultiGlideDictionaryLoader.insertWordIntoTrie(trie, "frohe", 127, false, "de", false);
+        MultiGlideDictionaryLoader.insertWordIntoTrie(trie, "Folge", 140, true, "de", false);
+
+        float[][] leftRaw = new float[][]{
+                new float[]{0, 537.5f, 246.2f},
+                new float[]{35, 528.5f, 250.2f},
+                new float[]{37, 525.2f, 251.5f},
+                new float[]{40, 520.5f, 253.2f},
+                new float[]{44, 510.5f, 256.2f},
+                new float[]{45, 507.8f, 256.8f},
+                new float[]{49, 500.5f, 258.2f},
+                new float[]{53, 487.5f, 261.2f},
+                new float[]{54, 485.3f, 261.5f},
+                new float[]{57, 472.6f, 263.2f},
+                new float[]{62, 455.6f, 264.2f},
+                new float[]{66, 439.6f, 265.2f},
+                new float[]{70, 423.6f, 266.1f},
+                new float[]{75, 405.6f, 267.2f},
+                new float[]{79, 390.1f, 267.2f},
+                new float[]{84, 372.7f, 268.2f},
+                new float[]{88, 356.7f, 269.2f},
+                new float[]{93, 339.7f, 270.2f},
+                new float[]{99, 322.7f, 271.2f},
+                new float[]{109, 306.7f, 272.2f},
+                new float[]{112, 286.1f, 274.6f},
+                new float[]{114, 271.7f, 276.2f},
+                new float[]{120, 256.8f, 279.2f},
+                new float[]{120, 254.7f, 279.6f},
+                new float[]{125, 243.8f, 282.2f},
+                new float[]{129, 236.8f, 284.1f},
+                new float[]{131, 232.8f, 285.2f},
+                new float[]{136, 221.8f, 288.2f},
+                new float[]{137, 220.3f, 288.6f},
+                new float[]{142, 210.8f, 291.2f},
+                new float[]{145, 204.0f, 293.2f},
+                new float[]{147, 200.8f, 294.2f},
+                new float[]{153, 192.8f, 297.2f},
+                new float[]{158, 185.8f, 300.2f},
+                new float[]{162, 181.7f, 302.2f},
+                new float[]{164, 179.8f, 303.2f},
+                new float[]{170, 174.8f, 306.2f},
+                new float[]{175, 169.8f, 308.2f},
+                new float[]{179, 168.0f, 309.4f},
+                new float[]{186, 163.8f, 311.2f},
+                new float[]{192, 161.9f, 311.2f},
+                new float[]{198, 159.9f, 312.2f},
+                new float[]{220, 160.9f, 310.2f},
+                new float[]{226, 161.9f, 308.2f},
+                new float[]{232, 163.8f, 306.2f},
+                new float[]{237, 165.8f, 303.3f},
+                new float[]{243, 169.8f, 298.2f},
+                new float[]{245, 172.3f, 294.4f},
+                new float[]{249, 175.8f, 289.2f},
+                new float[]{254, 183.1f, 279.2f},
+                new float[]{260, 193.8f, 264.2f},
+                new float[]{262, 198.2f, 257.5f},
+                new float[]{266, 204.8f, 247.2f},
+                new float[]{271, 215.4f, 229.6f},
+                new float[]{271, 216.8f, 227.2f},
+                new float[]{277, 227.8f, 206.2f},
+                new float[]{279, 231.4f, 199.7f},
+                new float[]{282, 237.8f, 188.2f},
+                new float[]{287, 246.2f, 173.9f},
+                new float[]{288, 247.8f, 171.2f},
+                new float[]{294, 256.8f, 158.2f},
+                new float[]{296, 258.9f, 154.5f},
+                new float[]{299, 263.8f, 146.2f},
+                new float[]{304, 268.4f, 138.4f},
+                new float[]{305, 269.8f, 136.3f},
+                new float[]{311, 274.7f, 126.3f},
+                new float[]{312, 275.9f, 123.3f},
+                new float[]{316, 278.7f, 116.3f},
+                new float[]{321, 281.1f, 109.1f},
+                new float[]{322, 281.7f, 107.3f},
+                new float[]{327, 283.7f, 98.3f},
+                new float[]{329, 284.8f, 95.4f},
+                new float[]{332, 286.7f, 90.3f},
+                new float[]{337, 287.7f, 84.6f},
+                new float[]{343, 289.7f, 79.3f},
+                new float[]{346, 290.2f, 76.7f},
+                new float[]{348, 290.7f, 74.3f},
+                new float[]{354, 290.7f, 71.3f},
+                new float[]{360, 291.7f, 68.3f},
+                new float[]{362, 291.7f, 66.7f},
+                new float[]{370, 292.7f, 63.3f},
+                new float[]{376, 292.7f, 60.3f},
+                new float[]{379, 292.7f, 58.4f},
+                new float[]{386, 293.7f, 54.3f},
+                new float[]{391, 293.7f, 51.3f},
+                new float[]{396, 294.6f, 48.8f},
+                new float[]{402, 294.7f, 45.3f},
+                new float[]{407, 294.7f, 42.3f},
+                new float[]{412, 294.7f, 40.3f},
+                new float[]{417, 294.7f, 38.3f},
+                new float[]{425, 293.7f, 36.3f},
+                new float[]{429, 291.9f, 37.2f},
+                new float[]{433, 289.7f, 39.3f}
+        };
+        float[][] rightRaw = new float[][]{
+                new float[]{99, 955.1f, 165.2f},
+                new float[]{142, 947.1f, 159.2f},
+                new float[]{145, 941.7f, 156.5f},
+                new float[]{147, 939.1f, 155.2f},
+                new float[]{153, 932.1f, 150.2f},
+                new float[]{154, 930.7f, 149.5f},
+                new float[]{158, 924.1f, 146.2f},
+                new float[]{162, 918.0f, 144.2f},
+                new float[]{164, 915.2f, 143.3f},
+                new float[]{170, 906.2f, 139.3f},
+                new float[]{170, 904.7f, 138.8f},
+                new float[]{175, 897.2f, 136.3f},
+                new float[]{179, 891.1f, 134.4f},
+                new float[]{181, 887.2f, 133.3f},
+                new float[]{186, 877.2f, 130.3f},
+                new float[]{192, 866.2f, 128.3f},
+                new float[]{195, 859.8f, 127.1f},
+                new float[]{198, 855.2f, 126.3f},
+                new float[]{203, 844.2f, 124.3f},
+                new float[]{209, 833.2f, 123.3f},
+                new float[]{212, 826.8f, 122.8f},
+                new float[]{215, 820.2f, 122.3f},
+                new float[]{220, 805.3f, 121.3f},
+                new float[]{226, 791.3f, 120.3f},
+                new float[]{229, 782.9f, 119.8f},
+                new float[]{232, 773.3f, 119.3f},
+                new float[]{237, 756.8f, 120.2f},
+                new float[]{243, 739.3f, 121.3f},
+                new float[]{245, 732.6f, 122.5f},
+                new float[]{249, 723.3f, 124.3f},
+                new float[]{254, 709.8f, 127.0f},
+                new float[]{260, 694.4f, 131.3f},
+                new float[]{262, 689.6f, 134.4f},
+                new float[]{266, 682.4f, 139.3f},
+                new float[]{271, 673.6f, 146.3f},
+                new float[]{271, 672.4f, 147.2f},
+                new float[]{277, 664.4f, 155.2f},
+                new float[]{279, 661.8f, 158.9f},
+                new float[]{282, 657.4f, 165.2f},
+                new float[]{287, 653.2f, 172.8f},
+                new float[]{288, 652.4f, 174.2f},
+                new float[]{294, 646.4f, 182.2f},
+                new float[]{296, 644.9f, 185.0f},
+                new float[]{299, 641.4f, 191.2f},
+                new float[]{304, 637.5f, 199.8f},
+                new float[]{305, 636.4f, 202.2f},
+                new float[]{311, 629.4f, 216.2f},
+                new float[]{312, 627.3f, 220.4f},
+                new float[]{316, 622.4f, 230.2f},
+                new float[]{321, 618.4f, 240.6f},
+                new float[]{322, 617.4f, 243.2f},
+                new float[]{327, 613.4f, 255.2f},
+                new float[]{329, 612.7f, 259.1f},
+                new float[]{332, 611.4f, 266.2f},
+                new float[]{337, 609.5f, 275.7f},
+                new float[]{343, 608.4f, 285.2f},
+                new float[]{346, 609.0f, 288.8f},
+                new float[]{348, 609.4f, 292.2f},
+                new float[]{354, 611.4f, 298.2f},
+                new float[]{360, 613.4f, 303.2f},
+                new float[]{362, 614.5f, 305.3f},
+                new float[]{365, 615.4f, 307.2f},
+                new float[]{370, 617.4f, 310.2f},
+                new float[]{376, 620.4f, 313.2f},
+                new float[]{379, 621.7f, 314.5f},
+                new float[]{386, 625.4f, 318.2f},
+                new float[]{391, 627.4f, 320.2f},
+                new float[]{396, 628.3f, 322.7f},
+                new float[]{402, 629.4f, 326.2f},
+                new float[]{407, 630.4f, 329.2f},
+                new float[]{412, 630.4f, 333.2f},
+                new float[]{417, 630.4f, 336.2f}
+        };
+        MultiGlideInputToken left = MultiGlideInputToken.swipe(
+                0, 0, tracePoints(leftRaw, 0), 704.3f, 0L, 437L,
+                Arrays.asList(new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('g'), 0L, 62L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('f'), 62L, 88L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('d'), 88L, 125L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('s'), 125L, 304L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('e'), 304L, 437L)),
+                Collections.emptyList(), false, false);
+        MultiGlideInputToken right = MultiGlideInputToken.swipe(
+                1, 1, tracePoints(rightRaw, 1), 510.0f, 99L, 421L,
+                Arrays.asList(new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('o'), 99L, 209L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('i'), 209L, 249L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('u'), 249L, 299L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('h'), 299L, 417L), new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('b'), 417L, 421L)),
+                Collections.emptyList(), false, false);
+
+        List<WordCandidate> results = decoder.decode(
+                Arrays.asList(left, right), trie, bigrams, userGeometry, null);
+        assertFalse(results.isEmpty());
+        assertEquals("glaube", results.get(0).word.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private static List<MultiGlideInputToken.TouchPoint> tracePoints(float[][] raw, int pointerId) {
+        List<MultiGlideInputToken.TouchPoint> pts = new ArrayList<>(raw.length);
+        for (float[] p : raw) {
+            pts.add(new MultiGlideInputToken.TouchPoint(p[1], p[2], (long) p[0], pointerId));
+        }
+        return pts;
+    }
+
+    /** QWERTZ key centers from the user traces (1080 px wide, 107x147 keys). */
+    private static MultiGlideGeometry traceKeyboardGeometry() {
+        String rows = "qwertzuiop";
+        String mid = "asdfghjkl";
+        String low = "yxcvbnm";
+        float[] rowX = {58f, 165f, 272f, 379f, 486f, 593f, 700f, 807f, 914f, 1021f};
+        float[] midX = {112f, 218f, 325f, 432f, 539f, 646f, 753f, 860f, 967f};
+        float[] lowX = {218f, 325f, 432f, 539f, 646f, 753f, 860f};
+        List<MultiGlideGeometry.KeySpec> specs = new ArrayList<>();
+        for (int i = 0; i < rows.length(); i++) specs.add(new MultiGlideGeometry.KeySpec(rows.charAt(i), rowX[i], 93f, 107f, 147f));
+        for (int i = 0; i < mid.length(); i++) specs.add(new MultiGlideGeometry.KeySpec(mid.charAt(i), midX[i], 240f, i == 0 ? 106f : 107f, 147f));
+        for (int i = 0; i < low.length(); i++) specs.add(new MultiGlideGeometry.KeySpec(low.charAt(i), lowX[i], 387f, 107f, 147f));
+        MultiGlideGeometry g = new MultiGlideGeometry();
+        g.setKeys(specs, 107f, 147f, false);
+        return g;
+    }
+
     private void insertQuantized(String word, int rawCount, boolean isProperFlag, String lang) {
         int freqByte = MultiGlideTrie.freqByteFor(rawCount, 98_000L);
         MultiGlideDictionaryLoader.insertWordIntoTrie(trie, word, freqByte, isProperFlag, lang, false);

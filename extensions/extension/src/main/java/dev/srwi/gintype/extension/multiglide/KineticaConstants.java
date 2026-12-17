@@ -95,7 +95,17 @@ public final class KineticaConstants {
     public static final float LONG_STROKE_KW = 22f;
 
     public static float saturationFor(float arcKw) {
-        return (arcKw >= LONG_STROKE_KW) ? GEO_SATURATION_LONG_KW : GEO_SATURATION_KW;
+        return saturationFor(arcKw, false);
+    }
+
+    /**
+     * Fit distance past which the geometric score stops falling. When both thumbs swipe, the
+     * wider long-stroke cap is used: a two-thumb swipe that fits a word at d≈0.4 otherwise
+     * scores only ~1.26x above any word fitting worse than 0.5, so a frequent word that doesn't
+     * match the path at all (d≈1.4, "gelb" for a "glaube" swipe) wins on frequency alone.
+     */
+    public static float saturationFor(float arcKw, boolean twoThumbSwipe) {
+        return (twoThumbSwipe || arcKw >= LONG_STROKE_KW) ? GEO_SATURATION_LONG_KW : GEO_SATURATION_KW;
     }
 
     public static volatile float FREQ_WEIGHT_FLOOR = 0.25f;

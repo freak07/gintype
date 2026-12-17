@@ -145,13 +145,22 @@ public final class KineticaDtwDecoder {
     private static float saturationOf(List<MultiGlideInputToken> tokens, float kw) {
         if (kw <= 0f) return KineticaConstants.GEO_SATURATION_KW;
         float arcKw = 0f;
+        int swipeStreams = 0;
+        int firstSwipeStream = Integer.MIN_VALUE;
         for (int i = 0; i < tokens.size(); i++) {
             MultiGlideInputToken t = tokens.get(i);
             if (t.kind == MultiGlideInputToken.Kind.SWIPE) {
                 arcKw += t.pathLengthPx / kw;
+                int stream = t.streamId >= 0 ? t.streamId : t.pointerId;
+                if (swipeStreams == 0) {
+                    swipeStreams = 1;
+                    firstSwipeStream = stream;
+                } else if (stream != firstSwipeStream) {
+                    swipeStreams = 2;
+                }
             }
         }
-        return KineticaConstants.saturationFor(arcKw);
+        return KineticaConstants.saturationFor(arcKw, swipeStreams >= 2);
     }
 
     public List<MultiGlideInputToken.WordCandidate> decode(
