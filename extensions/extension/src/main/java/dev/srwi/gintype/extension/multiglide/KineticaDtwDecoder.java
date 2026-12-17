@@ -532,20 +532,23 @@ public final class KineticaDtwDecoder {
         return out;
     }
 
-    private static List<Candidate> mergeBeam(List<Candidate> passes, List<Candidate> beam) {
+    static List<Candidate> mergeBeam(List<Candidate> passes, List<Candidate> beam) {
         if (passes.isEmpty()) return beam;
         Set<String> known = new HashSet<>(passes.size() * 2);
         for (int i = 0; i < passes.size(); i++) {
             known.add(passes.get(i).word);
         }
-        float lead = passes.get(0).score;
         List<Candidate> out = new ArrayList<>(KineticaConstants.TOP_K);
         int added = 0;
         int filled = 0;
         for (int i = 0; i < beam.size(); i++) {
             Candidate c = beam.get(i);
             if (known.contains(c.word)) continue;
-            if (added < KineticaConstants.BEAM_MAX_NEW && c.score > lead) {
+            // Up to BEAM_MAX_NEW new beam words compete with the pass words on score (the cut
+            // to TOP_K below keeps the best). Only the beam reads two-thumb interleavings
+            // such as g(L) l(R) a(L) ub(R) e(L); requiring it to beat the pass lead dropped a
+            // well-fitting "glaube" in favour of nine worse pass words.
+            if (added < KineticaConstants.BEAM_MAX_NEW) {
                 out.add(c);
                 added++;
             } else if (passes.size() + added + filled < KineticaConstants.TOP_K) {

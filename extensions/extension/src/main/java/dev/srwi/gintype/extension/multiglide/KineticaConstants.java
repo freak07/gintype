@@ -69,6 +69,8 @@ public final class KineticaConstants {
     }
 
     public static final float UNCONTACTED_LETTER_KEEP = 0.85f;
+    /** How far inside a key (kw) the path must reach for the key to count as contacted. */
+    public static final float PATH_CONTACT_DEPTH_KW = 0.1f;
 
     private static final int BASELINE_BEAM_WIDTH = 128;
     private static final int BASELINE_BEAM_MAX_ATTEMPTS = 300;

@@ -230,6 +230,19 @@ public abstract class KineticaMatcher {
                 int c = keyContacts.get(i).code;
                 if (c >= 0 && c < 26) contacted[c] = true;
             }
+            // Recorded contacts are sticky (a key must be left by STICKY_INFLATE_KW before the
+            // next one registers), so a turn that dips into a neighbouring key - often the very
+            // letter meant, like the "a" of "glaube" - is missed. Count keys the path clearly
+            // entered as contacted too.
+            float depth = -KineticaConstants.PATH_CONTACT_DEPTH_KW;
+            for (int i = 0; i < rawPointsKw.size(); i++) {
+                DtwMatcher.Point2D p = rawPointsKw.get(i);
+                for (int code = 0; code < 26; code++) {
+                    if (!contacted[code] && geometry.insideInflatedKw(p.x, p.y, code, depth)) {
+                        contacted[code] = true;
+                    }
+                }
+            }
         }
         int[][] passIdx = new int[26][];
 

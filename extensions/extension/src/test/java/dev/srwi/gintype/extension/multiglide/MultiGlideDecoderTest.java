@@ -677,6 +677,32 @@ public class MultiGlideDecoderTest {
         assertEquals("glaube", results.get(0).word.toLowerCase(java.util.Locale.ROOT));
     }
 
+    /**
+     * Sticky contacts miss a turn that only dips ~18 px into the next key (the "a" of a left
+     * thumb g→a→e that turns at x≈150): the path entering a key counts as a contact.
+     */
+    @Test
+    public void pathDippingIntoKeyCountsAsContacted() {
+        MultiGlideGeometry g = traceKeyboardGeometry();
+        float kw = g.keyWidthPx;
+        float[][] px = {{539f, 240f}, {432f, 250f}, {325f, 270f}, {218f, 290f}, {175f, 296f},
+                {147f, 300f}, {160f, 290f}, {200f, 230f}, {240f, 150f}, {272f, 93f}};
+        List<DtwMatcher.Point2D> pts = new ArrayList<>();
+        for (float[] p : px) pts.add(new DtwMatcher.Point2D(p[0] / kw, p[1] / kw, 0L));
+        List<MultiGlideInputToken.KeyContact> contacts = Arrays.asList(
+                new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('g'), 0L, 60L),
+                new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('f'), 60L, 90L),
+                new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('d'), 90L, 120L),
+                new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('s'), 120L, 300L),
+                new MultiGlideInputToken.KeyContact(MultiGlideAlphabet.charIndex('e'), 300L, 380L));
+        KineticaMatcher.Segment seg = KineticaMatcher.buildSegment(
+                pts, 0L, 380L, g, 0, new DtwMatcher(), contacts, false, false);
+        assertTrue(seg.isContacted(MultiGlideAlphabet.charIndex('a')));
+        assertTrue(seg.isContacted(MultiGlideAlphabet.charIndex('s')));
+        assertFalse(seg.isContacted(MultiGlideAlphabet.charIndex('k')));
+        assertFalse(seg.isContacted(MultiGlideAlphabet.charIndex('q')));
+    }
+
     private static List<MultiGlideInputToken.TouchPoint> tracePoints(float[][] raw, int pointerId) {
         List<MultiGlideInputToken.TouchPoint> pts = new ArrayList<>(raw.length);
         for (float[] p : raw) {
