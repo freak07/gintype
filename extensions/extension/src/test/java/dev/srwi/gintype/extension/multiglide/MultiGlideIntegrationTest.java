@@ -170,6 +170,48 @@ public class MultiGlideIntegrationTest {
         assertEquals("Hallo", editor.text());
     }
 
+    /**
+     * From a user trace: ~253 chars before the cursor, a stock one-thumb swipe "komm" pushes the
+     * text past the 256-char snapshot cap. The next stroke (tap "n" overlapped by the other
+     * thumb's swipe "te") must still combine with the stock swipe ("könnte"), not drop it and
+     * append "Teen" to "komm".
+     */
+    @Test
+    public void singleTouchCombineSurvivesTextCrossingSnapshotCap() {
+        SettingsSnapshot settings = new SettingsSnapshot(true, true, 300, 150);
+        DecodePort decoder = (tokens, prevWord) -> {
+            boolean startsWithSwipe = !tokens.isEmpty()
+                    && tokens.get(0).kind == MultiGlideInputToken.Kind.SWIPE;
+            return Collections.singletonList(startsWithSwipe ? cand("könnte", 1f) : cand("Teen", 1f));
+        };
+        StringBuilder sb = new StringBuilder();
+        while (sb.length() < MultiGlideWordSession.TEXT_SNAPSHOT_CHARS - 3 - 10) {
+            sb.append("lorem ipsum ");
+        }
+        sb.setLength(MultiGlideWordSession.TEXT_SNAPSHOT_CHARS - 3 - 10);
+        sb.append("Tag wird, ");
+        editor.stockType(sb.toString());
+        assertTrue(editor.text().length() < MultiGlideWordSession.TEXT_SNAPSHOT_CHARS);
+
+        // Stock one-thumb swipe "komm": the text now crosses the 256-char cap.
+        session.onActionDown(0, letterAX, letterAY, 1000L, settings, editor, callbacks);
+        session.activePointers.get(0).addPoint(letterLX, letterLY, 1040L, session.geometry);
+        session.onActionUp(1050L, settings, editor, decoder, callbacks);
+        editor.stockType("komm");
+        assertTrue(editor.text().length() > MultiGlideWordSession.TEXT_SNAPSHOT_CHARS);
+
+        // Tap "n" overlapped by the other thumb's swipe.
+        KeySpec n = key('n');
+        session.onActionDown(0, n.centerX, n.centerY, 1160L, settings, editor, callbacks);
+        session.onPointerDown(1, letterSX, letterSY, 1250L);
+        session.onPointerUp(0, n.centerX, n.centerY, 1270L, true, callbacks);
+        session.activePointers.get(1).addPoint(letterLX, letterLY, 1300L, session.geometry);
+        session.onPointerUp(1, letterLX, letterLY, 1400L, true, callbacks);
+        session.onActionUp(1400L, settings, editor, decoder, callbacks);
+
+        assertTrue(editor.text().endsWith("Tag wird, könnte"));
+    }
+
     @Test
     public void autoSpaceOffRetainsBestMatchAndTokensWhenAdditionalSwipeYieldsZeroCandidates() {
         SettingsSnapshot autoSpaceOff = new SettingsSnapshot(true, false, 300, 150);

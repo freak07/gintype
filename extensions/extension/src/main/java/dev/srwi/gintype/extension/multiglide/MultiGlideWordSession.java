@@ -2673,9 +2673,17 @@ final class MultiGlideWordSession {
             int extra = curLen - baseLen;
             return (extra > 0 && extra <= MAX_ROLLBACK_EXTRA_CHARS) ? extra : 0;
         }
-        if (curLen == baseLen && baseLen >= 32) {
-            for (int extra = 1; extra <= MAX_ROLLBACK_EXTRA_CHARS && extra < baseLen; extra++) {
-                if (baselineBeforeText.regionMatches(extra, currentStr, 0, baseLen - extra)) {
+        // Sliding window: snapshots are capped at TEXT_SNAPSHOT_CHARS, so once the text reaches
+        // the cap the oldest characters drop off the front. That covers both snapshots already
+        // at the cap (same length) and text crossing the cap during the stroke (current longer
+        // than the baseline but no longer starting with it; e.g. 253 chars + stock "komm").
+        if (curLen >= baseLen && baseLen >= 32) {
+            for (int drop = 1; drop <= MAX_ROLLBACK_EXTRA_CHARS && drop < baseLen; drop++) {
+                int keep = baseLen - drop;
+                int extra = curLen - keep;
+                if (extra <= 0) continue;
+                if (extra > MAX_ROLLBACK_EXTRA_CHARS) break;
+                if (baselineBeforeText.regionMatches(drop, currentStr, 0, keep)) {
                     return extra;
                 }
             }
