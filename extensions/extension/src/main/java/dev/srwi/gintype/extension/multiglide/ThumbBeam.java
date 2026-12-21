@@ -278,15 +278,20 @@ public final class ThumbBeam {
             List<Hyp> sorted = new ArrayList<>(best.values());
             sorted.sort((a, b) -> Float.compare(a.priority, b.priority));
 
+            // Emit completed words before pruning: a word whose final letter pushes it just past
+            // the frontier cut (common with large vocabularies, where many longer prefixes crowd
+            // the beam) is still a valid candidate and must not be lost. Only the expansion
+            // frontier is capped; emission walks the full depth layer in priority order and stays
+            // bounded by BEAM_MAX_ATTEMPTS.
+            for (int i = 0; i < sorted.size(); i++) {
+                if (attempts >= KineticaConstants.BEAM_MAX_ATTEMPTS) break;
+                maybeEmit(sorted.get(i));
+            }
+
             if (sorted.size() > KineticaConstants.BEAM_WIDTH) {
                 frontier = sorted.subList(0, KineticaConstants.BEAM_WIDTH);
             } else {
                 frontier = sorted;
-            }
-
-            for (int i = 0; i < frontier.size(); i++) {
-                if (attempts >= KineticaConstants.BEAM_MAX_ATTEMPTS) break;
-                maybeEmit(frontier.get(i));
             }
 
             if (attempts >= KineticaConstants.BEAM_MAX_ATTEMPTS) break;
