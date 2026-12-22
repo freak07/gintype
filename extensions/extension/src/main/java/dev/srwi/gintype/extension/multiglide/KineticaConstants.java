@@ -69,6 +69,12 @@ public final class KineticaConstants {
     }
 
     public static final float UNCONTACTED_LETTER_KEEP = 0.85f;
+    /**
+     * Keep for a reading that collapses a deliberate repeated press into one letter: one press
+     * ends on a key and the next press starts on the same key (e.g. "bes" + "ser", "das" + tap
+     * "s"), but the word has no doubled letter there.
+     */
+    public static final float REPEAT_PRESS_MISS_KEEP = 0.7f;
     /** How far inside a key (kw) the path must reach for the key to count as contacted. */
     public static final float PATH_CONTACT_DEPTH_KW = 0.1f;
 

@@ -309,7 +309,84 @@ public final class KineticaDtwDecoder {
             merged = passes;
         }
 
+        merged = applyRepeatPressKeep(merged, repeatedPressCodes(tokens));
         return toWordCandidates(merged);
+    }
+
+    /**
+     * Letter codes the user pressed twice in a row: a press ends on a key and the next press,
+     * starting only after every earlier press has lifted, begins on that same key
+     * (e.g. "bes" + "ser", or a swipe ending on "s" followed by a tap on "s").
+     */
+    static Set<Integer> repeatedPressCodes(List<MultiGlideInputToken> tokens) {
+        Set<Integer> out = new HashSet<>();
+        if (tokens == null || tokens.size() < 2) return out;
+        List<MultiGlideInputToken> byStart = new ArrayList<>(tokens);
+        byStart.sort((a, b) -> Long.compare(a.startTimeMs, b.startTimeMs));
+        MultiGlideInputToken latest = null; // earlier press that lifted last
+        for (int i = 0; i < byStart.size(); i++) {
+            MultiGlideInputToken cur = byStart.get(i);
+            if (latest != null && latest.endTimeMs <= cur.startTimeMs) {
+                int a = edgeCode(latest, false);
+                if (a >= 0 && a == edgeCode(cur, true)) out.add(a);
+            }
+            if (latest == null || cur.endTimeMs >= latest.endTimeMs) latest = cur;
+        }
+        return out;
+    }
+
+    private static int edgeCode(MultiGlideInputToken t, boolean first) {
+        if (t.kind == MultiGlideInputToken.Kind.TAP) {
+            return MultiGlideGeometry.foldSupportedCharIndex(t.character);
+        }
+        if (t.kind == MultiGlideInputToken.Kind.SWIPE && !t.keyContacts.isEmpty()) {
+            int c = t.keyContacts.get(first ? 0 : t.keyContacts.size() - 1).code;
+            return (c >= 0 && c < MultiGlideAlphabet.ALPHABET_SIZE) ? c : -1;
+        }
+        return -1;
+    }
+
+    /** True if {@code word} contains the letter {@code code} twice in a row ("\u00DF" counts as "ss"). */
+    static boolean hasDoubledLetter(String word, int code) {
+        if (word == null) return false;
+        int s = MultiGlideAlphabet.charIndex('s');
+        int prev = -1;
+        for (int i = 0; i < word.length(); i++) {
+            char ch = word.charAt(i);
+            if (ch == '\u00DF' || ch == '\u1E9E') {
+                if (code == s) return true;
+                prev = -1;
+                continue;
+            }
+            int c = MultiGlideGeometry.foldSupportedCharIndex(ch);
+            if (c == code && prev == code) return true;
+            prev = c;
+        }
+        return false;
+    }
+
+    /** Lowers readings that ignore a deliberate repeated press (see {@link KineticaConstants#REPEAT_PRESS_MISS_KEEP}). */
+    static List<Candidate> applyRepeatPressKeep(List<Candidate> list, Set<Integer> repeats) {
+        if (repeats.isEmpty() || list.isEmpty()) return list;
+        List<Candidate> out = new ArrayList<>(list.size());
+        boolean changed = false;
+        for (int i = 0; i < list.size(); i++) {
+            Candidate c = list.get(i);
+            float mult = 1f;
+            for (int code : repeats) {
+                if (!hasDoubledLetter(c.word, code)) mult *= KineticaConstants.REPEAT_PRESS_MISS_KEEP;
+            }
+            if (mult == 1f) {
+                out.add(c);
+            } else {
+                changed = true;
+                out.add(new Candidate(
+                        c.word, c.score * mult, c.dTotal, c.isProperNoun,
+                        c.scoringFeatures != null ? c.scoringFeatures.withKeepMultiplier(mult) : null));
+            }
+        }
+        if (changed) out.sort((a, b) -> Float.compare(b.score, a.score));
+        return out;
     }
 
     /**
