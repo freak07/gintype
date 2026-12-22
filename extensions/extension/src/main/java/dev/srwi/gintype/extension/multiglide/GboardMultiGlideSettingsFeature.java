@@ -64,6 +64,8 @@ public final class GboardMultiGlideSettingsFeature implements GboardPatchesSetti
     private final String tapToMultiGlideDelayTitle;
     private final String tapToMultiGlideDelaySummary;
     private final String smartTapSwipeSplitEnabledTitle;
+    private final String singleFingerSwipeDecodeTitle;
+    private final String singleFingerSwipeDecodeSummary;
     private final String smartTapSwipeSplitEnabledSummary;
     private final String spacebarTimerIndicatorTitle;
     private final String spacebarTimerIndicatorSummary;
@@ -119,6 +121,10 @@ public final class GboardMultiGlideSettingsFeature implements GboardPatchesSetti
                 text(context, R.string.gboard_patches_multiglide_tap_to_multiglide_delay_summary);
         smartTapSwipeSplitEnabledTitle =
                 text(context, R.string.gboard_patches_multiglide_smart_tap_swipe_split_enabled_title);
+        singleFingerSwipeDecodeTitle =
+                text(context, R.string.gboard_patches_multiglide_single_finger_swipe_decode_title);
+        singleFingerSwipeDecodeSummary =
+                text(context, R.string.gboard_patches_multiglide_single_finger_swipe_decode_summary);
         smartTapSwipeSplitEnabledSummary =
                 text(context, R.string.gboard_patches_multiglide_smart_tap_swipe_split_enabled_summary);
         spacebarTimerIndicatorTitle =
@@ -196,6 +202,8 @@ public final class GboardMultiGlideSettingsFeature implements GboardPatchesSetti
                     GboardMultiGlideSettings.readTapToMultiGlideDelayMs(preferences);
             boolean smartTapSwipeSplitEnabled =
                     GboardMultiGlideSettings.readSmartTapSwipeSplitEnabled(preferences);
+            boolean singleFingerSwipeDecode =
+                    GboardMultiGlideSettings.readSingleFingerSwipeDecodeEnabled(preferences);
             boolean spacebarTimerIndicatorEnabled =
                     GboardMultiGlideSettings.readSpacebarTimerIndicatorEnabled(preferences);
             boolean wordReadyVibrationEnabled =
@@ -263,6 +271,13 @@ public final class GboardMultiGlideSettingsFeature implements GboardPatchesSetti
                     backspaceModeSummary,
                     formatBackspaceModeLabel(backspaceMode),
                     () -> showBackspaceModeSelector(host, preferences, backspaceMode));
+            gestureRows.add(1, new GboardPatchesSettingsContract.ToggleRow(
+                    singleFingerSwipeDecodeTitle,
+                    singleFingerSwipeDecodeSummary,
+                    enabled,
+                    singleFingerSwipeDecode,
+                    value -> GboardMultiGlideSettings.writeSingleFingerSwipeDecodeEnabled(
+                            preferences, value)));
 
             List<GboardPatchesSettingsContract.Row> autoSpaceRows = buildAutoSpaceRows(
                     enabled,

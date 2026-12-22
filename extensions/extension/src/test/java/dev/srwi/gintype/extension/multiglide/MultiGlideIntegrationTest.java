@@ -130,6 +130,64 @@ public class MultiGlideIntegrationTest {
         assertFalse(session.shouldInterceptGestureDispatch());
     }
 
+    private static SettingsSnapshot singleSwipeDecodeSettings() {
+        return new SettingsSnapshot(true, true, 300, 150, true, false,
+                GboardMultiGlideSettings.DEFAULT_TAP_TO_MULTIGLIDE_DELAY_MS,
+                GboardMultiGlideSettings.DEFAULT_BACKSPACE_MODE, true, true);
+    }
+
+    @Test
+    public void singleFingerSwipeIsDecodedByMultiGlideWhenEnabled() {
+        SettingsSnapshot settings = singleSwipeDecodeSettings();
+        List<List<MultiGlideInputToken>> decoded = new ArrayList<>();
+        DecodePort decoder = (tokens, prevWord) -> {
+            decoded.add(new ArrayList<>(tokens));
+            return Arrays.asList(cand("als", 0.6f), cand("all", 0.3f));
+        };
+
+        session.onActionDown(0, letterAX, letterAY, 1000L, settings, editor, callbacks);
+        session.activePointers.get(0).addPoint(letterSX, letterSY, 1020L, session.geometry);
+        session.activePointers.get(0).addPoint(letterLX, letterLY, 1050L, session.geometry);
+        session.onActionUp(1060L, settings, editor, decoder, callbacks);
+
+        assertFalse(decoded.isEmpty());
+        assertEquals(1, decoded.get(0).size());
+        assertEquals(MultiGlideInputToken.Kind.SWIPE, decoded.get(0).get(0).kind);
+        assertTrue(session.shouldInterceptGestureDispatch());
+        assertTrue(session.multiGlideWordActive);
+        assertEquals("Als", editor.text()); // sentence start capitalizes
+    }
+
+    @Test
+    public void singleFingerSwipeFallsBackToStockWhenMultiGlideFindsNothing() {
+        SettingsSnapshot settings = singleSwipeDecodeSettings();
+        DecodePort emptyDecoder = (tokens, prevWord) -> Collections.emptyList();
+
+        session.onActionDown(0, letterAX, letterAY, 1000L, settings, editor, callbacks);
+        session.activePointers.get(0).addPoint(letterSX, letterSY, 1020L, session.geometry);
+        session.activePointers.get(0).addPoint(letterLX, letterLY, 1050L, session.geometry);
+        session.onActionUp(1060L, settings, editor, emptyDecoder, callbacks);
+
+        assertFalse(session.shouldInterceptGestureDispatch());
+        assertFalse(session.multiGlideWordActive);
+        assertEquals("single_touch_swipe", callbacks.lastSkippedReason);
+    }
+
+    @Test
+    public void singleFingerTapStaysOnStockWhenSwipeDecodingEnabled() {
+        SettingsSnapshot settings = singleSwipeDecodeSettings();
+        DecodePort neverCalled = (tokens, prevWord) -> {
+            throw new AssertionError("Decoder must not run on a single-finger tap");
+        };
+
+        session.onActionDown(0, letterAX, letterAY, 1000L, settings, editor, callbacks);
+        session.onActionUp(1060L, settings, editor, neverCalled, callbacks);
+
+        assertFalse(session.shouldInterceptGestureDispatch());
+        assertFalse(session.multiGlideWordActive);
+        assertEquals("tap_only", callbacks.lastSkippedReason);
+    }
+
     @Test
     public void rolloverMultiTouchWithoutSwipeStaysOnStockGboard() {
         SettingsSnapshot settings = new SettingsSnapshot(true, true, 300, 150);

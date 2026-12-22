@@ -49,6 +49,8 @@ final class MultiGlideWordSession {
         final int tapToMultiGlideDelayMs;
         final String backspaceMode;
         final boolean smartTapSwipeSplitEnabled;
+        /** MG-02: decode standalone single-finger swipes with Kinetica instead of stock Gboard. */
+        final boolean singleFingerSwipeDecode;
 
         SettingsSnapshot(
                 boolean enabled,
@@ -128,6 +130,24 @@ final class MultiGlideWordSession {
                 String backspaceMode,
                 boolean smartTapSwipeSplitEnabled
         ) {
+            // Callers without the flag (legacy/tests) keep single-finger swipes on stock Gboard.
+            this(enabled, autoSpaceEnabled, autoSpaceDelayMs, singleTouchCombineDelayMs,
+                    doubleSpacePeriodEnabled, autoSpaceBeforeWord, tapToMultiGlideDelayMs,
+                    backspaceMode, smartTapSwipeSplitEnabled, false);
+        }
+
+        SettingsSnapshot(
+                boolean enabled,
+                boolean autoSpaceEnabled,
+                int autoSpaceDelayMs,
+                int singleTouchCombineDelayMs,
+                boolean doubleSpacePeriodEnabled,
+                boolean autoSpaceBeforeWord,
+                int tapToMultiGlideDelayMs,
+                String backspaceMode,
+                boolean smartTapSwipeSplitEnabled,
+                boolean singleFingerSwipeDecode
+        ) {
             this.enabled = enabled;
             this.autoSpaceEnabled = autoSpaceEnabled;
             this.autoSpaceDelayMs = autoSpaceDelayMs;
@@ -137,6 +157,7 @@ final class MultiGlideWordSession {
             this.tapToMultiGlideDelayMs = tapToMultiGlideDelayMs;
             this.backspaceMode = GboardMultiGlideSettings.sanitizeBackspaceMode(backspaceMode);
             this.smartTapSwipeSplitEnabled = smartTapSwipeSplitEnabled;
+            this.singleFingerSwipeDecode = singleFingerSwipeDecode;
         }
     }
 
@@ -1530,8 +1551,20 @@ final class MultiGlideWordSession {
                 && (!settings.autoSpaceEnabled || settings.singleTouchCombineDelayMs > 0)
                 && singleTouchCombineBuffer.canPromoteWith(
                         completedTokens, sawNonLetterThisSession, allowTapOnlySingleCombine);
+        // MG-02: with "Decode single-finger swipes" on, a standalone one-finger swipe that Gboard
+        // treated as a swipe is decoded by Kinetica instead of stock. Taps never take this path.
+        boolean decodeSingleSwipe = settings.singleFingerSwipeDecode
+                && decoder != null
+                && !isMultiGlideGesture
+                && !promoteMultiTouchPassive
+                && !promoteSingleTouchCombine
+                && !sawNonLetterThisSession
+                && singleTouchSwipeConfirmed
+                && completedTokens.size() == 1
+                && completedTokens.get(0).kind == MultiGlideInputToken.Kind.SWIPE;
         boolean shouldDecodeNow = ((isMultiGlideGesture || promoteMultiTouchPassive) && hasSwipe)
-                || promoteSingleTouchCombine;
+                || promoteSingleTouchCombine
+                || decodeSingleSwipe;
 
         if (shouldDecodeNow) {
             List<WordCandidate> preDecodedCandidates = null;
@@ -1662,6 +1695,22 @@ final class MultiGlideWordSession {
                 }
             }
 
+            if (decodeSingleSwipe) {
+                // Probe first: a 0-candidate miss leaves the swipe to stock Gboard untouched.
+                String probePrevWord = extractPreviousWord(
+                        textSnapshotAtActionDown,
+                        (editor != null) ? editor.readTextBeforeCursorSnapshot() : null,
+                        lastCommittedWord);
+                List<MultiGlideInputToken> probeTokens = new ArrayList<>(completedTokens);
+                preDecodedCandidates = decoder.decode(probeTokens, probePrevWord);
+                if (preDecodedCandidates == null || preDecodedCandidates.isEmpty()) {
+                    handleStockFallback(
+                            eventTimeMs, settings, editor, hasSwipe, false, callbacks,
+                            null, null, null, null);
+                    return;
+                }
+            }
+
             boolean wasMultiGlideWordActive = multiGlideWordActive;
             String snapshotBeforePromotion = textSnapshotAtActionDown;
             multiGlideTakeoverActive = true;
@@ -1672,7 +1721,12 @@ final class MultiGlideWordSession {
                 callbacks.onTakeoverActivatedOnFinish();
             }
 
-            if (!wasMultiGlideWordActive) {
+            if (decodeSingleSwipe) {
+                // A standalone swipe is its own word: earlier tap buffers do not join it.
+                passiveTapBuffer.clear();
+                singleTouchCombineBuffer.clear();
+                promotedTapPrefix = null;
+            } else if (!wasMultiGlideWordActive) {
                 int beforePromoted = wordTokens.size();
                 if (promoteSingleTouchCombine && !promoteMultiTouchPassive) {
                     currentWordCapsMode = mergePromotedCapsMode(

@@ -386,6 +386,12 @@
     <string name="gboard_patches_multiglide_tap_to_multiglide_delay_summary">
         <translation locale="en">How long recent letter taps count toward a two-finger swipe</translation>
         </string>
+    <string name="gboard_patches_multiglide_single_finger_swipe_decode_title">
+        <translation locale="en">Decode single-finger swipes</translation>
+        </string>
+    <string name="gboard_patches_multiglide_single_finger_swipe_decode_summary">
+        <translation locale="en">Recognize normal one-finger swipes with MultiGlide (personal dictionary, likeliness, learning) instead of stock Gboard. Taps always stay on stock Gboard</translation>
+        </string>
     <string name="gboard_patches_multiglide_smart_tap_swipe_split_enabled_title">
         <translation locale="en">Keep short tapped words separate</translation>
         </string>

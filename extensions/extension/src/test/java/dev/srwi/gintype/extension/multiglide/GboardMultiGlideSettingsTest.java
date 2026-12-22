@@ -198,10 +198,15 @@ public class GboardMultiGlideSettingsTest {
         assertTrue(GboardMultiGlideSettings.writeSmartTapSwipeSplitEnabled(prefs, false));
         assertFalse(GboardMultiGlideSettings.readSmartTapSwipeSplitEnabled(prefs));
 
+        assertTrue(GboardMultiGlideSettings.readSingleFingerSwipeDecodeEnabled(prefs));
+        assertTrue(GboardMultiGlideSettings.writeSingleFingerSwipeDecodeEnabled(prefs, false));
+        assertFalse(GboardMultiGlideSettings.readSingleFingerSwipeDecodeEnabled(prefs));
+
         assertTrue(GboardMultiGlideSettings.writeBackspaceMode(
                 prefs, GboardMultiGlideSettings.BACKSPACE_MODE_LAST_INPUT));
         assertTrue(GboardMultiGlideSettings.resetToDefaults(prefs));
         assertTrue(GboardMultiGlideSettings.readSmartTapSwipeSplitEnabled(prefs));
+        assertTrue(GboardMultiGlideSettings.readSingleFingerSwipeDecodeEnabled(prefs));
         assertEquals(GboardMultiGlideSettings.BACKSPACE_MODE_WHOLE_WORD,
                 GboardMultiGlideSettings.readBackspaceMode(prefs));
         assertEquals(2400, KineticaConstants.beamMaxAttemptsForWidth(1024));

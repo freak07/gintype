@@ -25,6 +25,8 @@ public final class GboardMultiGlideSettings {
             "pref_multiglide_tap_to_multiglide_delay_ms";
     public static final String PREF_KEY_SMART_TAP_SWIPE_SPLIT_ENABLED =
             "pref_multiglide_smart_tap_swipe_split_enabled";
+    public static final String PREF_KEY_SINGLE_FINGER_SWIPE_DECODE =
+            "pref_multiglide_single_finger_swipe_decode";
     public static final String PREF_KEY_SPACEBAR_TIMER_INDICATOR =
             "pref_multiglide_spacebar_timer_indicator";
     public static final String PREF_KEY_WORD_READY_VIBRATION =
@@ -62,6 +64,7 @@ public final class GboardMultiGlideSettings {
     public static final int MAX_TAP_TO_MULTIGLIDE_DELAY_MS = 500;
     public static final int DEFAULT_TAP_TO_MULTIGLIDE_DELAY_MS = 150;
     public static final boolean DEFAULT_SMART_TAP_SWIPE_SPLIT_ENABLED = true;
+    public static final boolean DEFAULT_SINGLE_FINGER_SWIPE_DECODE = true;
     public static final boolean DEFAULT_SPACEBAR_TIMER_INDICATOR = true;
     public static final boolean DEFAULT_WORD_READY_VIBRATION = false;
     public static final int MIN_BEAM_WIDTH = 32;
@@ -165,6 +168,11 @@ public final class GboardMultiGlideSettings {
             editor.putBoolean(
                     PREF_KEY_SMART_TAP_SWIPE_SPLIT_ENABLED, DEFAULT_SMART_TAP_SWIPE_SPLIT_ENABLED);
         }
+        if (!preferences.contains(PREF_KEY_SINGLE_FINGER_SWIPE_DECODE)) {
+            if (editor == null) editor = preferences.edit();
+            editor.putBoolean(
+                    PREF_KEY_SINGLE_FINGER_SWIPE_DECODE, DEFAULT_SINGLE_FINGER_SWIPE_DECODE);
+        }
         if (!preferences.contains(PREF_KEY_SPACEBAR_TIMER_INDICATOR)) {
             if (editor == null) editor = preferences.edit();
             editor.putBoolean(PREF_KEY_SPACEBAR_TIMER_INDICATOR, DEFAULT_SPACEBAR_TIMER_INDICATOR);
@@ -221,6 +229,9 @@ public final class GboardMultiGlideSettings {
                     .putBoolean(
                             PREF_KEY_SMART_TAP_SWIPE_SPLIT_ENABLED,
                             DEFAULT_SMART_TAP_SWIPE_SPLIT_ENABLED)
+                    .putBoolean(
+                            PREF_KEY_SINGLE_FINGER_SWIPE_DECODE,
+                            DEFAULT_SINGLE_FINGER_SWIPE_DECODE)
                     .putBoolean(PREF_KEY_SPACEBAR_TIMER_INDICATOR, DEFAULT_SPACEBAR_TIMER_INDICATOR)
                     .putBoolean(PREF_KEY_WORD_READY_VIBRATION, DEFAULT_WORD_READY_VIBRATION)
                     .putString(PREF_KEY_BACKSPACE_MODE, DEFAULT_BACKSPACE_MODE)
@@ -457,6 +468,26 @@ public final class GboardMultiGlideSettings {
             SharedPreferences preferences, boolean enabled) {
         return GboardBooleanFlagSettings.writeEnabled(
                 preferences, PREF_KEY_SMART_TAP_SWIPE_SPLIT_ENABLED, enabled);
+    }
+
+    public static boolean readSingleFingerSwipeDecodeEnabled(Context context) {
+        return GboardBooleanFlagSettings.readEnabled(
+                resolvePreferences(context),
+                PREF_KEY_SINGLE_FINGER_SWIPE_DECODE,
+                DEFAULT_SINGLE_FINGER_SWIPE_DECODE);
+    }
+
+    public static boolean readSingleFingerSwipeDecodeEnabled(SharedPreferences preferences) {
+        return GboardBooleanFlagSettings.readEnabled(
+                preferences,
+                PREF_KEY_SINGLE_FINGER_SWIPE_DECODE,
+                DEFAULT_SINGLE_FINGER_SWIPE_DECODE);
+    }
+
+    public static boolean writeSingleFingerSwipeDecodeEnabled(
+            SharedPreferences preferences, boolean enabled) {
+        return GboardBooleanFlagSettings.writeEnabled(
+                preferences, PREF_KEY_SINGLE_FINGER_SWIPE_DECODE, enabled);
     }
 
     public static String readBackspaceMode(Context context) {
