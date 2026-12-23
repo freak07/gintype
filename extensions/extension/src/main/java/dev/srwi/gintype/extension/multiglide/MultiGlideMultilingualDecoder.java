@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Pure-JVM multilingual decoding coordinator that runs {@link KineticaDtwDecoder} across all active
@@ -38,6 +39,19 @@ final class MultiGlideMultilingualDecoder {
             String prevWord,
             String textBeforeCursor
     ) {
+        return decodeAcrossPacks(decoder, tokens, packs, geometry, prevWord, textBeforeCursor, null);
+    }
+
+    /** {@code stale}, when set, stops the decode early with no candidates once it returns true. */
+    static List<WordCandidate> decodeAcrossPacks(
+            KineticaDtwDecoder decoder,
+            List<MultiGlideInputToken> tokens,
+            List<LanguagePack> packs,
+            MultiGlideGeometry geometry,
+            String prevWord,
+            String textBeforeCursor,
+            BooleanSupplier stale
+    ) {
         if (decoder == null || tokens == null || tokens.isEmpty()
                 || packs == null || packs.isEmpty()
                 || geometry == null || !geometry.isValid()) {
@@ -50,7 +64,7 @@ final class MultiGlideMultilingualDecoder {
             }
             single.rwLock.readLock().lock();
             try {
-                return decoder.decode(tokens, single.trie, single.bigrams, geometry, prevWord);
+                return decoder.decode(tokens, single.trie, single.bigrams, geometry, prevWord, stale);
             } finally {
                 single.rwLock.readLock().unlock();
             }
@@ -66,10 +80,11 @@ final class MultiGlideMultilingualDecoder {
             List<WordCandidate> langCandidates;
             pack.rwLock.readLock().lock();
             try {
-                langCandidates = decoder.decode(tokens, pack.trie, pack.bigrams, geometry, prevWord);
+                langCandidates = decoder.decode(tokens, pack.trie, pack.bigrams, geometry, prevWord, stale);
             } finally {
                 pack.rwLock.readLock().unlock();
             }
+            if (stale != null && stale.getAsBoolean()) return Collections.emptyList();
             if (langCandidates == null || langCandidates.isEmpty()) continue;
 
             float boost = 1.0f;

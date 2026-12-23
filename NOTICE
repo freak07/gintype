@@ -19,3 +19,22 @@ provided that such references:
 - Are accurate, factual, and non-misleading;
 - Do not suggest authorship by the Morphe project; and
 - Appear only in a secondary or descriptive context, not as part of the product or project name.
+
+Kinetica
+========
+
+The MultiGlide gesture decoder contains code ported from Kinetica, a two-thumb
+gesture keyboard for Android (https://github.com/EZ-eta/kinetica), up to version
+4.0.0, translated from Kotlin to Java and modified for GinType:
+
+  Copyright (C) 2026 Elia Zanella and the Kinetica contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+
+This applies to these files in
+extensions/extension/src/main/java/dev/srwi/gintype/extension/multiglide:
+BeamFrontier, DtwMatcher, KineticaConstants, KineticaDtwDecoder, KineticaMatcher,
+MergeAlternatives, MultiGlideAccentFolder, MultiGlideBigramTable,
+MultiGlideDictionaryLoader, MultiGlideTrie and ThumbBeam.
+
+Works based on them must be conveyed under the GNU GPL, version 3 or later, with
+their Corresponding Source and this notice intact.

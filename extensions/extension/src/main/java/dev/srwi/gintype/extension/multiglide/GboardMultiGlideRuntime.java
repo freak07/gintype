@@ -95,7 +95,10 @@ public final class GboardMultiGlideRuntime {
         Runnable autospaceRunnable = null;
         Runnable stockSwipeAutospaceRunnable = null;
         Runnable livePreviewSettleRunnable = null;
+        /** Live-preview thread only. */
         final KineticaDtwDecoder livePreviewDecoder = new KineticaDtwDecoder();
+        /** UI thread only; kept across lifts so a growing word reuses its cut swipe pieces. */
+        final KineticaDtwDecoder liftDecoder = new KineticaDtwDecoder();
         final AtomicBoolean liveDecodeInFlight = new AtomicBoolean(false);
         final AtomicInteger liveDecodeGeneration = new AtomicInteger(0);
         long lastLiveDecodeDispatchMs = 0L;
@@ -1263,7 +1266,8 @@ public final class GboardMultiGlideRuntime {
                         packs,
                         geomRef,
                         prevWord,
-                        snapshotAtDown);
+                        snapshotAtDown,
+                        () -> session.liveDecodeGeneration.get() != gen);
                 if (session.liveDecodeGeneration.get() != gen
                         || candidates == null
                         || candidates.isEmpty()) {
@@ -1970,9 +1974,8 @@ public final class GboardMultiGlideRuntime {
                         return Collections.emptyList();
                     }
                     GboardMultiGlideSettings.syncDecoderConstants(context);
-                    KineticaDtwDecoder decoder = new KineticaDtwDecoder();
                     List<WordCandidate> decoded = MultiGlideMultilingualDecoder.decodeAcrossPacks(
-                            decoder,
+                            session.liftDecoder,
                             tokens,
                             packs,
                             session.geometry,

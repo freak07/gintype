@@ -1,3 +1,11 @@
+/*
+ * Contains code ported from Kinetica, a two-thumb gesture keyboard for Android
+ * (https://github.com/EZ-eta/kinetica), up to version 4.0.0.
+ * Copyright (C) 2026 Elia Zanella and the Kinetica contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Ported from Kotlin to Java and modified for GinType. See NOTICE.
+ */
 package dev.srwi.gintype.extension.multiglide;
 
 import java.util.ArrayList;
@@ -11,10 +19,14 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 
 /**
  * Continuous Dynamic Time Warping (DTW) multi-finger & single-finger swipe decoder.
- * Ported 1:1 from Kinetica's WordPredictor.kt, MergeAlternatives.kt, DtwMatcher.kt & ThumbBeam.kt.
+ * Ported from Kinetica's WordPredictor.kt, MergeAlternatives.kt, DtwMatcher.kt & ThumbBeam.kt.
+ *
+ * <p>Not thread-safe. Keep one instance per thread and word session: the cut pieces of a word are
+ * reused while its buffer grows (see {@link #beginPieces}).
  */
 public final class KineticaDtwDecoder {
 
@@ -139,8 +151,64 @@ public final class KineticaDtwDecoder {
     private final float[] idealPathScratch = new float[2 * KineticaConstants.RESAMPLE_N];
     private final int[] wordLetters = new int[KineticaConstants.MAX_WORD_LEN + 2];
     private float saturation = KineticaConstants.GEO_SATURATION_KW;
+
+    // A word's halves, per (swipe, cut time), and its tails, per (swipe, resume sample). The cut,
+    // stream and rescue passes, every language pack and every later lift of the same word cut the
+    // same swipes at the same times. Each entry depends only on its token, time and geometry.
     private final Map<MultiGlideInputToken, Map<Long, Halves>> cutMemo = new IdentityHashMap<>();
     private final Map<MultiGlideInputToken, Map<Long, Halves>> ownMemo = new IdentityHashMap<>();
+    private final Map<MultiGlideInputToken, Map<Integer, Tail>> tailMemo = new IdentityHashMap<>();
+    private List<MultiGlideInputToken> piecesOf = Collections.emptyList();
+    private MultiGlideGeometry piecesOn = null;
+
+    /** Set for one decode on the thread running it; null when nothing can supersede it. */
+    private BooleanSupplier stale = null;
+    private boolean superseded = false;
+
+    /**
+     * True once the decode in progress was superseded, i.e. nobody will read its result. Checked at
+     * every pass boundary, every {@link KineticaConstants#SUPERSEDED_POLL_STEPS} trie steps and
+     * every beam letter.
+     */
+    boolean supersededNow() {
+        if (!superseded && stale != null && stale.getAsBoolean()) superseded = true;
+        return superseded;
+    }
+
+    /**
+     * Keeps the pieces while {@code tokens} still holds every token of the last decode on the same
+     * geometry: the word grew by a lift, or the same buffer is decoded for another language. A new
+     * word, a deleted stroke or another keyboard drops them, so only one word's pieces are held.
+     */
+    private void beginPieces(List<MultiGlideInputToken> tokens, MultiGlideGeometry geometry) {
+        boolean grows = geometry == piecesOn;
+        for (int i = 0; grows && i < piecesOf.size(); i++) {
+            grows = containsIdentity(tokens, piecesOf.get(i));
+        }
+        if (!grows) {
+            cutMemo.clear();
+            ownMemo.clear();
+            tailMemo.clear();
+        }
+        piecesOf = new ArrayList<>(tokens);
+        piecesOn = geometry;
+    }
+
+    private static boolean containsIdentity(List<MultiGlideInputToken> tokens, MultiGlideInputToken t) {
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i) == t) return true;
+        }
+        return false;
+    }
+
+    /** Swipes the kept pieces were cut from, tails included (for tests). */
+    int pieceSourceCount() {
+        Set<MultiGlideInputToken> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        out.addAll(cutMemo.keySet());
+        out.addAll(ownMemo.keySet());
+        out.addAll(tailMemo.keySet());
+        return out.size();
+    }
 
     private static float saturationOf(List<MultiGlideInputToken> tokens, float kw) {
         if (kw <= 0f) return KineticaConstants.GEO_SATURATION_KW;
@@ -170,11 +238,44 @@ public final class KineticaDtwDecoder {
             MultiGlideGeometry geometry,
             String prevWord
     ) {
+        return decode(tokens, trie, bigrams, geometry, prevWord, null);
+    }
+
+    /**
+     * As {@link #decode(List, MultiGlideTrie, MultiGlideBigramTable, MultiGlideGeometry, String)},
+     * but stops early and returns no candidates once {@code stale} reports that a newer event made
+     * the result unwanted.
+     */
+    public List<MultiGlideInputToken.WordCandidate> decode(
+            List<MultiGlideInputToken> tokens,
+            MultiGlideTrie trie,
+            MultiGlideBigramTable bigrams,
+            MultiGlideGeometry geometry,
+            String prevWord,
+            BooleanSupplier stale
+    ) {
+        this.stale = stale;
+        this.superseded = false;
+        try {
+            List<MultiGlideInputToken.WordCandidate> out =
+                    decodeBuffer(tokens, trie, bigrams, geometry, prevWord);
+            return superseded ? Collections.emptyList() : out;
+        } finally {
+            this.stale = null;
+            this.superseded = false;
+        }
+    }
+
+    private List<MultiGlideInputToken.WordCandidate> decodeBuffer(
+            List<MultiGlideInputToken> tokens,
+            MultiGlideTrie trie,
+            MultiGlideBigramTable bigrams,
+            MultiGlideGeometry geometry,
+            String prevWord
+    ) {
         if (tokens == null || tokens.isEmpty() || trie == null || geometry == null || !geometry.isValid()) {
             return Collections.emptyList();
         }
-        cutMemo.clear();
-        ownMemo.clear();
         saturation = saturationOf(tokens, geometry.keyWidthPx);
 
         boolean hasSwipe = false;
@@ -203,7 +304,9 @@ public final class KineticaDtwDecoder {
             return tapHeap.sortedDescending();
         }
 
+        MultiGlideBigramTable.Context pairs = pairsOf(bigrams, prevWord);
         List<List<MultiGlideInputToken>> seqs = MergeAlternatives.sequences(tokens, geometry);
+        beginPieces(seqs.get(0), geometry);
         List<List<KineticaMatcher>> patterns = new ArrayList<>(seqs.size());
         List<List<MultiGlideInputToken>> validSeqs = new ArrayList<>(seqs.size());
         for (int i = 0; i < seqs.size(); i++) {
@@ -223,8 +326,10 @@ public final class KineticaDtwDecoder {
 
         // 1) Primary DFS passes across MergeAlternatives sequences (exact anchors)
         for (int i = 0; i < patterns.size(); i++) {
-            runSearch(patterns.get(i), trie, bigrams, geometry, prevWord, heap, false, false, 0f);
+            if (supersededNow()) return Collections.emptyList();
+            runSearch(patterns.get(i), trie, pairs, geometry, heap, false, false, 0f);
         }
+        if (supersededNow()) return Collections.emptyList();
 
         // 2) Cutting pass over primary sequence: search places its own swipe cuts around other thumb events
         if (!heap.isFull() && hasSwipeIn(primary) && primaryPattern.size() == primary.size()) {
@@ -238,40 +343,46 @@ public final class KineticaDtwDecoder {
                     srcOf[i] = (tok.kind == MultiGlideInputToken.Kind.SWIPE) ? tok : null;
                 }
                 new Search(
-                        primaryPattern, trie, bigrams, geometry, prevWord, heap,
+                        primaryPattern, trie, pairs, geometry, heap,
                         false, false, 0f, itemStart, srcOf, cuts, null
                 ).run();
             }
         }
+
+        if (supersededNow()) return Collections.emptyList();
 
         // 3) Two-thumb cursor stream pass (handles arbitrary interleaving & handover tolerance)
         if (streamGateOpen(heap)) {
             StreamPlan plan = streamPlan(primary, primaryPattern, geometry);
             if (plan != null) {
                 new Search(
-                        primaryPattern, trie, bigrams, geometry, prevWord, heap,
+                        primaryPattern, trie, pairs, geometry, heap,
                         false, false, 0f, null, null, null, plan
                 ).run();
             }
         }
+
+        if (supersededNow()) return Collections.emptyList();
 
         // 4) Fuzzy anchor & adjacent-tap transposition fallbacks when list is underfilled
         if (!heap.isFull()) {
             boolean anyAnchors = hasAnchors(primaryPattern);
             if (anyAnchors) {
                 for (int i = 0; i < patterns.size(); i++) {
-                    runSearch(patterns.get(i), trie, bigrams, geometry, prevWord, heap, true, false, 0f);
+                    runSearch(patterns.get(i), trie, pairs, geometry, heap, true, false, 0f);
                 }
             }
             if (!heap.isFull() && anyAnchors) {
                 List<List<KineticaMatcher>> transposed = transposedPatterns(primaryPattern);
                 for (int i = 0; i < transposed.size(); i++) {
                     runSearch(
-                            transposed.get(i), trie, bigrams, geometry, prevWord, heap,
+                            transposed.get(i), trie, pairs, geometry, heap,
                             false, false, KineticaConstants.TRANSPOSE_PENALTY);
                 }
             }
         }
+
+        if (supersededNow()) return Collections.emptyList();
 
         // 5) Rescue pass when nothing decoded or lead distance > RESCUE_MIN_LEAD_D
         Candidate lead = heap.best();
@@ -279,16 +390,18 @@ public final class KineticaDtwDecoder {
             StreamPlan rescuePlan = streamPlan(primary, primaryPattern, geometry);
             if (rescuePlan != null) {
                 new Search(
-                        primaryPattern, trie, bigrams, geometry, prevWord, heap,
+                        primaryPattern, trie, pairs, geometry, heap,
                         false, true, 0f, null, null, null, rescuePlan
                 ).run();
             } else {
                 int rescueLimit = Math.min(patterns.size(), 4);
                 for (int i = 0; i < rescueLimit; i++) {
-                    runSearch(patterns.get(i), trie, bigrams, geometry, prevWord, heap, true, true, 0f);
+                    runSearch(patterns.get(i), trie, pairs, geometry, heap, true, true, 0f);
                 }
             }
         }
+
+        if (supersededNow()) return Collections.emptyList();
 
         // 6) Dual-thumb beam search on primary sequence + Kinetica mergeBeam rules
         List<Candidate> passes = heap.sortedCandidatesDescending();
@@ -298,11 +411,12 @@ public final class KineticaDtwDecoder {
             for (int i = 0; i < passes.size(); i++) {
                 beamHeap.offer(passes.get(i));
             }
-            new ThumbBeam(primary, primaryPattern, geometry, trie, bigrams, prevWord, beamHeap, dtw, false).run();
+            new ThumbBeam(primary, primaryPattern, geometry, trie, pairs, beamHeap, dtw, false, this::supersededNow).run();
+            if (supersededNow()) return Collections.emptyList();
             Candidate beamLead = beamHeap.best();
             if (primary.size() >= 3 && hasTapIn(primary)
                     && (beamLead == null || beamLead.dTotal > KineticaConstants.RESCUE_MIN_LEAD_D)) {
-                new ThumbBeam(primary, primaryPattern, geometry, trie, bigrams, prevWord, beamHeap, dtw, true).run();
+                new ThumbBeam(primary, primaryPattern, geometry, trie, pairs, beamHeap, dtw, true, this::supersededNow).run();
             }
             merged = mergeBeam(passes, beamHeap.sortedCandidatesDescending());
         } else {
@@ -403,18 +517,18 @@ public final class KineticaDtwDecoder {
         if (tokens == null || tokens.isEmpty() || trie == null || geometry == null || !geometry.isValid()) {
             return Collections.emptyList();
         }
-        cutMemo.clear();
-        ownMemo.clear();
         saturation = saturationOf(tokens, geometry.keyWidthPx);
         List<List<MultiGlideInputToken>> seqs = MergeAlternatives.sequences(tokens, geometry);
         if (seqs.isEmpty()) return Collections.emptyList();
+        beginPieces(seqs.get(0), geometry);
         List<MultiGlideInputToken> primary = seqs.get(0);
         List<KineticaMatcher> p = buildPattern(primary, geometry);
         if (p == null || p.isEmpty()) return Collections.emptyList();
         StreamPlan plan = streamPlan(primary, p, geometry);
         if (plan == null) return Collections.emptyList();
         CandidateHeap heap = new CandidateHeap(KineticaConstants.TOP_K);
-        new Search(p, trie, bigrams, geometry, prevWord, heap, false, false, 0f, null, null, null, plan).run();
+        MultiGlideBigramTable.Context pairs = pairsOf(bigrams, prevWord);
+        new Search(p, trie, pairs, geometry, heap, false, false, 0f, null, null, null, plan).run();
         return heap.sortedDescending();
     }
 
@@ -462,8 +576,7 @@ public final class KineticaDtwDecoder {
         final KineticaMatcher.Segment head;
         private final MergeAlternatives.Cut cut;
         private final MultiGlideGeometry geometry;
-        private MultiGlideInputToken token;
-        private KineticaMatcher.Segment segment;
+        private Tail resumed;
 
         Halves(KineticaMatcher.Segment head, MergeAlternatives.Cut cut, MultiGlideGeometry geometry) {
             this.head = head;
@@ -476,13 +589,64 @@ public final class KineticaDtwDecoder {
         }
 
         MultiGlideInputToken getTailToken() {
-            if (token == null) token = cut.tail();
-            return token;
+            return resumed().token;
         }
 
         KineticaMatcher.Segment getTail() {
-            if (segment == null) segment = segmentFromToken(getTailToken(), geometry);
-            return segment;
+            Tail t = resumed();
+            if (t.segment == null) t.segment = segmentFromToken(t.token, geometry);
+            return t.segment;
+        }
+
+        private Tail resumed() {
+            if (resumed == null) resumed = tailOf(cut);
+            return resumed;
+        }
+    }
+
+    /**
+     * A tail's token and Segment, one per (swipe, resume sample): cuts resuming at the same sample
+     * share it, so the cuts made inside it are found once by its token.
+     */
+    private static final class Tail {
+        final MultiGlideInputToken token;
+        KineticaMatcher.Segment segment;
+
+        Tail(MultiGlideInputToken token) {
+            this.token = token;
+        }
+    }
+
+    private Tail tailOf(MergeAlternatives.Cut cut) {
+        Map<Integer, Tail> perSwipe = tailMemo.get(cut.src);
+        if (perSwipe == null) {
+            perSwipe = new HashMap<>();
+            tailMemo.put(cut.src, perSwipe);
+        }
+        Tail tail = perSwipe.get(cut.from);
+        if (tail == null) {
+            tail = new Tail(cut.tail());
+            perSwipe.put(cut.from, tail);
+        }
+        return tail;
+    }
+
+    /**
+     * One piece's cut times and their halves, found once per pass. A piece opens again at every
+     * state that reaches it, so looking the halves up per open costs hashing and boxing.
+     */
+    private static final class PieceCuts {
+        final long[] times;
+        /** Index in {@link #times} where the swipe's own key boundaries begin. */
+        final int ownFrom;
+        final Halves[] halves;
+        final boolean[] known;
+
+        PieceCuts(long[] times, int ownFrom) {
+            this.times = times;
+            this.ownFrom = ownFrom;
+            this.halves = new Halves[times.length];
+            this.known = new boolean[times.length];
         }
     }
 
@@ -650,19 +814,22 @@ public final class KineticaDtwDecoder {
         return out;
     }
 
+    private static MultiGlideBigramTable.Context pairsOf(MultiGlideBigramTable bigrams, String prevWord) {
+        return (prevWord != null && bigrams != null) ? bigrams.contextOf(prevWord) : null;
+    }
+
     private void runSearch(
             List<KineticaMatcher> pattern,
             MultiGlideTrie trie,
-            MultiGlideBigramTable bigrams,
+            MultiGlideBigramTable.Context pairs,
             MultiGlideGeometry geometry,
-            String prevWord,
             CandidateHeap heap,
             boolean fuzzyAnchors,
             boolean rescue,
             float extraPenalty
     ) {
         Search search = new Search(
-                pattern, trie, bigrams, geometry, prevWord, heap, fuzzyAnchors, rescue, extraPenalty,
+                pattern, trie, pairs, geometry, heap, fuzzyAnchors, rescue, extraPenalty,
                 null, null, null, null);
         search.run();
     }
@@ -670,9 +837,9 @@ public final class KineticaDtwDecoder {
     private final class Search {
         private final List<KineticaMatcher> pattern;
         private final MultiGlideTrie trie;
-        private final MultiGlideBigramTable bigrams;
+        /** Null when there is no previous word or no table. */
+        private final MultiGlideBigramTable.Context pairs;
         private final MultiGlideGeometry geometry;
-        private final String prevWord;
         private final CandidateHeap heap;
         private final boolean fuzzyAnchors;
         private final boolean rescue;
@@ -714,7 +881,12 @@ public final class KineticaDtwDecoder {
         private long openFloorT = Long.MIN_VALUE;
         private int openCloseLetter = -1;
         private long openCloseEnter = Long.MAX_VALUE;
-        private int ownFrom = 0;
+        private final Map<MultiGlideInputToken, PieceCuts> pieceCuts = new IdentityHashMap<>();
+        /** Letters the input outside the piece being read still needs; fixed while it is read. */
+        private int pieceRest = 0;
+        private final boolean polled = stale != null;
+        private int polls = 0;
+        private boolean stopped = false;
 
         private int pieceCount = 0;
         private int emitted = 0;
@@ -725,9 +897,8 @@ public final class KineticaDtwDecoder {
         Search(
                 List<KineticaMatcher> pattern,
                 MultiGlideTrie trie,
-                MultiGlideBigramTable bigrams,
+                MultiGlideBigramTable.Context pairs,
                 MultiGlideGeometry geometry,
-                String prevWord,
                 CandidateHeap heap,
                 boolean fuzzyAnchors,
                 boolean rescue,
@@ -739,9 +910,8 @@ public final class KineticaDtwDecoder {
         ) {
             this.pattern = pattern;
             this.trie = trie;
-            this.bigrams = bigrams;
+            this.pairs = pairs;
             this.geometry = geometry;
-            this.prevWord = prevWord;
             this.heap = heap;
             this.fuzzyAnchors = fuzzyAnchors;
             this.rescue = rescue;
@@ -805,11 +975,12 @@ public final class KineticaDtwDecoder {
         }
 
         private boolean branchExhausted() {
-            return emitted >= emitCap || attempts >= maxAttempts || stepsExhausted();
+            return stopped || emitted >= emitCap || attempts >= maxAttempts || stepsExhausted();
         }
 
         private boolean passExhausted() {
-            return emitted >= KineticaConstants.MAX_CANDIDATES
+            return stopped
+                    || emitted >= KineticaConstants.MAX_CANDIDATES
                     || attempts >= maxAttempts
                     || stepsExhausted();
         }
@@ -912,14 +1083,23 @@ public final class KineticaDtwDecoder {
             descend(node, 0, depth, depth, 0, 0f, -KineticaConstants.MONOTONE_SLACK, -1,
                     tapPen, contactKeep, seg, 0);
 
-            long[] times = streamCutTimes(token, origin);
-            int ownStart = ownFrom;
+            PieceCuts cuts = pieceCuts.get(token);
+            if (cuts == null) {
+                cuts = streamCutTimes(token, origin);
+                pieceCuts.put(token, cuts);
+            }
+            long[] times = cuts.times;
+            int ownStart = cuts.ownFrom;
             if (times.length > 0 && sCutsMade < KineticaConstants.STREAM_SEARCH_MAX_CUTS) {
                 for (int i = 0; i < times.length; i++) {
                     if (passExhausted()) break;
                     long t = times[i];
                     if (t <= token.startTimeMs || t >= token.endTimeMs) continue;
-                    Halves halves = (i < ownStart) ? cutHalves(token, t) : ownHalves(token, t);
+                    if (!cuts.known[i]) {
+                        cuts.halves[i] = (i < ownStart) ? cutHalves(token, t) : ownHalves(token, t);
+                        cuts.known[i] = true;
+                    }
+                    Halves halves = cuts.halves[i];
                     if (halves == null) continue;
 
                     sCutsMade++;
@@ -955,13 +1135,12 @@ public final class KineticaDtwDecoder {
             openCloseEnter = savedCloseEnter;
         }
 
-        private long[] streamCutTimes(MultiGlideInputToken token, MultiGlideInputToken origin) {
+        private PieceCuts streamCutTimes(MultiGlideInputToken token, MultiGlideInputToken origin) {
             long[] other = plan.cuts.get(origin);
             if (other == null) other = new long[0];
-            ownFrom = other.length;
             if (!KineticaConstants.STREAM_SEARCH_OWN_CUTS || token.keyContacts == null
                     || token.keyContacts.isEmpty()) {
-                return other;
+                return new PieceCuts(other, other.length);
             }
             List<Long> own = new ArrayList<>(token.keyContacts.size());
             for (int i = 0; i < token.keyContacts.size(); i++) {
@@ -976,12 +1155,12 @@ public final class KineticaDtwDecoder {
                 }
                 if (!dup) own.add(tExit);
             }
-            if (own.isEmpty()) return other;
+            if (own.isEmpty()) return new PieceCuts(other, other.length);
             long[] combined = Arrays.copyOf(other, other.length + own.size());
             for (int i = 0; i < own.size(); i++) {
                 combined[other.length + i] = own.get(i);
             }
-            return combined;
+            return new PieceCuts(combined, other.length);
         }
 
         private void streamAnchor(
@@ -1162,7 +1341,7 @@ public final class KineticaDtwDecoder {
                 return;
             }
             int[] order = childOrder[depth];
-            int nChildren = sortedChildren(node, depth, order);
+            int nChildren = trie.childrenByFreq(node, order);
             for (int ci = 0; ci < nChildren; ci++) {
                 if (branchExhausted()) break;
                 int c = order[ci];
@@ -1202,29 +1381,29 @@ public final class KineticaDtwDecoder {
             }
         }
 
-        private int sortedChildren(int node, int depth, int[] outOrder) {
-            int count = 0;
-            int mask = trie.getChildMask(node);
-            while (mask != 0) {
-                int c = Integer.numberOfTrailingZeros(mask);
-                outOrder[count++] = c;
-                mask &= mask - 1;
-            }
-            // Insertion sort descending by maxSubtreeFreq for fast best-first traversal
-            for (int i = 1; i < count; i++) {
-                int key = outOrder[i];
-                int keyFreq = trie.getMaxSubtreeFreq(trie.child(node, key));
-                int j = i - 1;
-                while (j >= 0 && trie.getMaxSubtreeFreq(trie.child(node, outOrder[j])) < keyFreq) {
-                    outOrder[j + 1] = outOrder[j];
-                    j--;
-                }
-                outOrder[j + 1] = key;
-            }
-            return count;
+        /** Reads a piece from its first letter on. */
+        private void descend(
+                int node,
+                int ti,
+                int depth,
+                int segStartDepth,
+                int lettersInSeg,
+                float idealLen,
+                int lastIdx,
+                int prevLetter,
+                float tapPen,
+                float contactKeep,
+                KineticaMatcher.Segment seg,
+                int nextTi
+        ) {
+            int outer = pieceRest;
+            pieceRest = restNeededAfter(nextTi);
+            descendLetters(node, ti, depth, segStartDepth, lettersInSeg, idealLen, lastIdx,
+                    prevLetter, tapPen, contactKeep, seg, nextTi);
+            pieceRest = outer;
         }
 
-        private void descend(
+        private void descendLetters(
                 int node,
                 int ti,
                 int depth,
@@ -1241,13 +1420,27 @@ public final class KineticaDtwDecoder {
             if (branchExhausted()) return;
             if (depth >= KineticaConstants.MAX_WORD_LEN) return;
             if (streaming || rescue) steps++;
+            if (polled && ++polls >= KineticaConstants.SUPERSEDED_POLL_STEPS) {
+                polls = 0;
+                if (supersededNow()) {
+                    stopped = true;
+                    return;
+                }
+            }
 
             int[] order = childOrder[depth];
-            int count = sortedChildren(node, depth, order);
+            int count = trie.childrenByFreq(node, order);
+            if (lettersInSeg == 0 && !seg.softStart && !rescue && !(ti == 0 && depth == 0)) {
+                // A strict start reads only the keys that may open the piece.
+                int kept = 0;
+                for (int i = 0; i < count; i++) {
+                    if (seg.isStart(order[i])) order[kept++] = order[i];
+                }
+                count = kept;
+            }
             if (count == 0) return;
 
-            int restNeed = restNeededAfter(nextTi);
-            int shortest = depth + 1 + Math.max(0, seg.minLetters - (lettersInSeg + 1)) + restNeed;
+            int shortest = depth + 1 + Math.max(0, seg.minLetters - (lettersInSeg + 1)) + pieceRest;
             if (shortest > KineticaConstants.MAX_WORD_LEN) {
                 return;
             }
@@ -1362,7 +1555,7 @@ public final class KineticaDtwDecoder {
 
                 if (consumed < seg.maxLetters) {
                     int nextLast = (pass >= 0) ? Math.max(lastIdx, pass) : lastIdx;
-                    descend(child, ti, depth + 1, segStartDepth, consumed, len2,
+                    descendLetters(child, ti, depth + 1, segStartDepth, consumed, len2,
                             nextLast, code, tapPen, k, seg, nextTi);
                 }
 
@@ -1380,7 +1573,8 @@ public final class KineticaDtwDecoder {
             int rawFreq = Math.min(255, trie.getFrequency(node));
             float maxFw = KineticaConstants.FREQ_WEIGHT_FLOOR +
                     (1.0f - KineticaConstants.FREQ_WEIGHT_FLOOR) * (rawFreq / 255.0f);
-            float maxBm = (prevWord != null && bigrams != null) ? 2.0f : 1.0f;
+            String word = trie.getWord(node);
+            float bm = (pairs != null && word != null) ? 1.0f + pairs.score(word) : 1.0f;
 
             float shortKeep = 1.0f;
             if (pieceCount == 1 && pieceSeg[0] != null
@@ -1394,7 +1588,7 @@ public final class KineticaDtwDecoder {
             int totalSteps = pieceCount * KineticaConstants.RESAMPLE_N;
             if (heap.isFull() && totalSteps > 0) {
                 float maxDTotal = KineticaConstants.maxDTotalForScore(
-                        maxFw * maxBm * finalKeep, heap.minScore(), saturation);
+                        maxFw * bm * finalKeep, heap.minScore(), saturation);
                 if (maxDTotal <= tapPen + extraPenalty) return;
                 if (!Float.isInfinite(maxDTotal)) {
                     accumBudget = totalSteps * (maxDTotal - tapPen - extraPenalty);
@@ -1422,11 +1616,6 @@ public final class KineticaDtwDecoder {
             float dTotal = geoFit + tapPen + extraPenalty;
             float geo = KineticaConstants.geometricTerm(dTotal, saturation);
 
-            String word = trie.getWord(node);
-            float bm = 1.0f;
-            if (prevWord != null && bigrams != null && word != null) {
-                bm = 1.0f + bigrams.score(prevWord, word);
-            }
             float bmApplied = KineticaConstants.appliedBoost(bm, geoFit);
 
             List<MultiGlideTrie.WordForm> forms = trie.getWordForms(node);

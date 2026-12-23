@@ -82,22 +82,59 @@ public final class MultiGlideBigramTable {
         if (list == null || list.isEmpty()) return 0f;
 
         String cand = candidate.toLowerCase(java.util.Locale.ROOT);
-        NextWord entry = null;
         for (int i = 0; i < list.size(); i++) {
             NextWord nw = list.get(i);
-            if (nw.word.equals(cand)) {
-                entry = nw;
-                break;
-            }
+            if (nw.word.equals(cand)) return normalized(nw.count, maxCountOf(key));
         }
-        if (entry == null) return 0f;
+        return 0f;
+    }
 
-        Integer mxObj = maxCount.get(key);
-        float mx = (mxObj != null ? mxObj : 1);
-        float s = (float) (Math.log(entry.count + 1.0) / Math.log(mx + 1.0));
+    private int maxCountOf(String key) {
+        Integer mx = maxCount.get(key);
+        return (mx != null) ? mx : 1;
+    }
+
+    private static float normalized(int count, int max) {
+        float s = (float) (Math.log(count + 1.0) / Math.log((float) max + 1.0));
         if (s < 0f) return 0f;
         if (s > 1f) return 1f;
         return s;
+    }
+
+    /**
+     * The continuations of one previous word, indexed for the many lookups of a single decode.
+     * A common word has thousands of them, too many to scan for every scored candidate. Valid
+     * only while the table is not written, i.e. inside the read lock it was made under.
+     */
+    static final class Context {
+        private static final Context EMPTY = new Context(Collections.emptyMap(), 1);
+
+        private final Map<String, Integer> counts;
+        private final int max;
+
+        private Context(Map<String, Integer> counts, int max) {
+            this.counts = counts;
+            this.max = max;
+        }
+
+        /** Same value as {@link MultiGlideBigramTable#score(String, String)}. */
+        float score(String candidate) {
+            if (counts.isEmpty()) return 0f;
+            Integer count = counts.get(candidate.toLowerCase(java.util.Locale.ROOT));
+            return (count != null) ? normalized(count, max) : 0f;
+        }
+    }
+
+    Context contextOf(String prevWord) {
+        if (prevWord == null || prevWord.isEmpty()) return Context.EMPTY;
+        String key = prevWord.toLowerCase(java.util.Locale.ROOT);
+        List<NextWord> list = table.get(key);
+        if (list == null || list.isEmpty()) return Context.EMPTY;
+        Map<String, Integer> counts = new HashMap<>(list.size() * 2);
+        for (int i = 0; i < list.size(); i++) {
+            counts.put(list.get(i).word, list.get(i).count);
+        }
+        return new Context(counts, maxCountOf(key));
     }
 
     public List<NextWord> topContinuations(String prevWord, int limit) {

@@ -67,6 +67,12 @@ public final class MultiGlideTrie {
     // --- Compacted flat edge storage (8 bytes per node + 4 bytes per edge, O(1) bitcount lookup) ---
     private int[] packedChildOffsets;
     private int[] packedChildTargets;
+    /**
+     * Child letters of every node, most frequent subtree first and ties in letter order, sliced by
+     * {@link #packedChildOffsets}. Built by {@link #compact()} and dropped by any mutation that may
+     * reorder children, so concurrent readers never sort or write (Kinetica 4.0's ChildOrder).
+     */
+    private byte[] packedChildOrder;
     private boolean compacted = false;
 
     private byte[] frequency;
@@ -155,6 +161,7 @@ public final class MultiGlideTrie {
         this.edgeCount = eIdx;
         this.packedChildOffsets = null;
         this.packedChildTargets = null;
+        this.packedChildOrder = null;
 
         if (cap > capacity) {
             childMask = Arrays.copyOf(childMask, cap);
@@ -291,6 +298,7 @@ public final class MultiGlideTrie {
     private void updateSubtreeMeta(int node, int freq, int clampedLen) {
         if (freq > (maxSubtreeFreq[node] & 0xFF)) {
             maxSubtreeFreq[node] = (byte) freq;
+            packedChildOrder = null;
         }
         int meta = metaFlags[node] & 0xFF;
         if (clampedLen > (meta & LEN_MASK)) {
@@ -333,6 +341,53 @@ public final class MultiGlideTrie {
             }
         }
         return -1;
+    }
+
+    /**
+     * Fills {@code out} with the letters of {@code node}'s children, the most frequent subtree
+     * first and ties in letter order, and returns their count.
+     */
+    int childrenByFreq(int node, int[] out) {
+        int mask = getChildMask(node);
+        byte[] order = packedChildOrder;
+        if (order != null) {
+            int count = Integer.bitCount(mask);
+            if (count == 0) return 0;
+            int offset = packedChildOffsets[node];
+            for (int i = 0; i < count; i++) out[i] = order[offset + i];
+            return count;
+        }
+        return sortChildrenByFreq(node, mask, out);
+    }
+
+    private int sortChildrenByFreq(int node, int mask, int[] out) {
+        int count = 0;
+        while (mask != 0) {
+            out[count++] = Integer.numberOfTrailingZeros(mask);
+            mask &= mask - 1;
+        }
+        for (int i = 1; i < count; i++) {
+            int key = out[i];
+            int keyFreq = getMaxSubtreeFreq(child(node, key));
+            int j = i - 1;
+            while (j >= 0 && getMaxSubtreeFreq(child(node, out[j])) < keyFreq) {
+                out[j + 1] = out[j];
+                j--;
+            }
+            out[j + 1] = key;
+        }
+        return count;
+    }
+
+    private void buildChildOrder() {
+        byte[] order = new byte[packedChildTargets.length];
+        int[] scratch = new int[MultiGlideAlphabet.ALPHABET_SIZE];
+        for (int node = 0; node < nodeCount; node++) {
+            int count = sortChildrenByFreq(node, childMask[node], scratch);
+            int offset = packedChildOffsets[node];
+            for (int i = 0; i < count; i++) order[offset + i] = (byte) scratch[i];
+        }
+        packedChildOrder = order;
     }
 
     public boolean isWord(int node) {
@@ -477,7 +532,10 @@ public final class MultiGlideTrie {
     }
 
     public void compact() {
-        if (compacted) return;
+        if (compacted) {
+            if (packedChildOrder == null) buildChildOrder();
+            return;
+        }
         childMask = Arrays.copyOf(childMask, nodeCount);
         frequency = Arrays.copyOf(frequency, nodeCount);
         maxSubtreeFreq = Arrays.copyOf(maxSubtreeFreq, nodeCount);
@@ -506,5 +564,6 @@ public final class MultiGlideTrie {
         this.edgeChar = null;
         this.edgeTarget = null;
         this.compacted = true;
+        buildChildOrder();
     }
 }

@@ -1,3 +1,11 @@
+/*
+ * Contains code ported from Kinetica, a two-thumb gesture keyboard for Android
+ * (https://github.com/EZ-eta/kinetica), up to version 4.0.0.
+ * Copyright (C) 2026 Elia Zanella and the Kinetica contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Ported from Kotlin to Java and modified for GinType. See NOTICE.
+ */
 package dev.srwi.gintype.extension.multiglide;
 
 import java.util.ArrayList;
@@ -5,10 +13,11 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Continuous multi-finger thumb-cursor beam search.
- * Ported 1:1 from Kinetica's ThumbBeam.kt.
+ * Ported from Kinetica's ThumbBeam.kt.
  *
  * Simultaneously decodes single-finger, dual-thumb, and chorded gestures
  * by tracking independent cursors per finger/stream and scoring swipes
@@ -20,11 +29,12 @@ public final class ThumbBeam {
     private final List<KineticaMatcher> items;
     private final MultiGlideGeometry geometry;
     private final MultiGlideTrie trie;
-    private final MultiGlideBigramTable bigrams;
-    private final String prevWord;
+    /** Null when there is no previous word or no table. */
+    private final MultiGlideBigramTable.Context pairs;
     private final KineticaDtwDecoder.CandidateHeap heap;
     private final DtwMatcher dtw;
     private final boolean dropsTap;
+    private final BooleanSupplier superseded;
     private final float beamFreqWeight;
     private final float[] freqPullLn;
 
@@ -32,6 +42,9 @@ public final class ThumbBeam {
     private final int[] swipeItems;
     private final int[][] restMin;
     private final float[] idealScratch = new float[2 * KineticaConstants.RESAMPLE_N];
+
+    /** Slack added to the abandon distance so float rounding never drops an entering reading. */
+    private static final float BUDGET_MARGIN_KW = 1e-3f;
 
     private int attempts = 0;
     private int offered = 0;
@@ -41,12 +54,11 @@ public final class ThumbBeam {
             List<KineticaMatcher> items,
             MultiGlideGeometry geometry,
             MultiGlideTrie trie,
-            MultiGlideBigramTable bigrams,
-            String prevWord,
+            MultiGlideBigramTable.Context pairs,
             KineticaDtwDecoder.CandidateHeap heap,
             DtwMatcher dtw
     ) {
-        this(tokens, items, geometry, trie, bigrams, prevWord, heap, dtw, false);
+        this(tokens, items, geometry, trie, pairs, heap, dtw, false, () -> false);
     }
 
     public ThumbBeam(
@@ -54,21 +66,21 @@ public final class ThumbBeam {
             List<KineticaMatcher> items,
             MultiGlideGeometry geometry,
             MultiGlideTrie trie,
-            MultiGlideBigramTable bigrams,
-            String prevWord,
+            MultiGlideBigramTable.Context pairs,
             KineticaDtwDecoder.CandidateHeap heap,
             DtwMatcher dtw,
-            boolean dropsTap
+            boolean dropsTap,
+            BooleanSupplier superseded
     ) {
         this.tokens = tokens;
         this.items = items;
         this.geometry = geometry;
         this.trie = trie;
-        this.bigrams = bigrams;
-        this.prevWord = prevWord;
+        this.pairs = pairs;
         this.heap = heap;
         this.dtw = dtw;
         this.dropsTap = dropsTap;
+        this.superseded = superseded;
         KineticaConstants.RuntimeTuning tuning = KineticaConstants.runtimeTuning();
         this.beamFreqWeight = tuning.beamFreqWeight;
         this.freqPullLn = tuning.freqPullLn;
@@ -257,6 +269,7 @@ public final class ThumbBeam {
         List<Hyp> kids = new ArrayList<>(256);
 
         for (int depth = 0; depth < KineticaConstants.MAX_WORD_LEN; depth++) {
+            if (superseded.getAsBoolean()) return;
             Map<Key, Hyp> best = new HashMap<>(frontier.size() * 8);
 
             for (int i = 0; i < frontier.size(); i++) {
@@ -275,27 +288,36 @@ public final class ThumbBeam {
 
             if (best.isEmpty()) break;
 
-            List<Hyp> sorted = new ArrayList<>(best.values());
-            sorted.sort((a, b) -> Float.compare(a.priority, b.priority));
+            Hyp[] states = best.values().toArray(new Hyp[0]);
 
             // Emit completed words before pruning: a word whose final letter pushes it just past
             // the frontier cut (common with large vocabularies, where many longer prefixes crowd
             // the beam) is still a valid candidate and must not be lost. Only the expansion
-            // frontier is capped; emission walks the full depth layer in priority order and stays
-            // bounded by BEAM_MAX_ATTEMPTS.
-            for (int i = 0; i < sorted.size(); i++) {
+            // frontier is capped; emission walks every word of the depth layer in priority order and
+            // stays bounded by BEAM_MAX_ATTEMPTS. Only the words are sorted for it.
+            List<Hyp> words = new ArrayList<>();
+            for (int i = 0; i < states.length; i++) {
+                if (trie.isWord(states[i].node)) words.add(states[i]);
+            }
+            words.sort((a, b) -> Float.compare(a.priority, b.priority));
+            for (int i = 0; i < words.size(); i++) {
                 if (attempts >= KineticaConstants.BEAM_MAX_ATTEMPTS) break;
-                maybeEmit(sorted.get(i));
+                maybeEmit(words.get(i));
             }
-
-            if (sorted.size() > KineticaConstants.BEAM_WIDTH) {
-                frontier = sorted.subList(0, KineticaConstants.BEAM_WIDTH);
-            } else {
-                frontier = sorted;
-            }
-
             if (attempts >= KineticaConstants.BEAM_MAX_ATTEMPTS) break;
+
+            frontier = firstByPriority(states, KineticaConstants.BEAM_WIDTH);
         }
+    }
+
+    /** The {@code width} cheapest states in priority order, ties in the order given. */
+    private static List<Hyp> firstByPriority(Hyp[] states, int width) {
+        float[] priorities = new float[states.length];
+        for (int i = 0; i < states.length; i++) priorities[i] = states[i].priority;
+        int[] places = BeamFrontier.firstByPriority(priorities, width);
+        List<Hyp> out = new ArrayList<>(places.length);
+        for (int i = 0; i < places.length; i++) out.add(states[places[i]]);
+        return out;
     }
 
     private void expand(Hyp h, List<Hyp> out) {
@@ -686,6 +708,27 @@ public final class ThumbBeam {
             float tapPen,
             float keep
     ) {
+        int rawFreq = trie.getFrequency(node);
+        float fw = KineticaConstants.FREQ_WEIGHT_FLOOR +
+                (1.0f - KineticaConstants.FREQ_WEIGHT_FLOOR) * (rawFreq / 255.0f);
+        String word = trie.getWord(node);
+        float bm = (pairs != null && word != null) ? 1.0f + pairs.score(word) : 1.0f;
+
+        // Once the list is full, a reading that cannot reach its lowest score is abandoned inside
+        // the DTW. The bound takes the unattenuated boost, so it never drops a reading that would
+        // enter; the margin covers float rounding.
+        int totalSteps = pieceCount * KineticaConstants.RESAMPLE_N;
+        float budget = Float.POSITIVE_INFINITY;
+        if (heap.isFull() && totalSteps > 0) {
+            float cap = KineticaConstants.BEAM_UNSATURATED
+                    ? Float.POSITIVE_INFINITY
+                    : KineticaConstants.GEO_SATURATION_KW;
+            float dMax = KineticaConstants.maxDTotalForScore(fw * bm * keep, heap.minScore(), cap)
+                    + BUDGET_MARGIN_KW - tapPen;
+            if (dMax <= 0f) return;
+            budget = dMax * totalSteps;
+        }
+
         float accum = 0f;
         for (int pi = 0; pi < pieceCount; pi++) {
             KineticaMatcher.Segment seg = pieceSeg[pi];
@@ -696,12 +739,11 @@ public final class ThumbBeam {
             boolean hasPath = dtw.idealPath(let, from, to, geometry, idealScratch);
             if (!hasPath) return;
 
-            float d = dtw.distanceAccum(seg.resampled, idealScratch, Float.POSITIVE_INFINITY);
+            float d = dtw.distanceAccum(seg.resampled, idealScratch, budget - accum);
             if (Float.isInfinite(d)) return;
             accum += d;
         }
 
-        int totalSteps = pieceCount * KineticaConstants.RESAMPLE_N;
         float geoFit = (totalSteps > 0) ? accum / (float) totalSteps : 0f;
         float dTotal = geoFit + tapPen;
 
@@ -709,15 +751,6 @@ public final class ThumbBeam {
                 ? KineticaConstants.geometricTermUnsaturated(dTotal)
                 : KineticaConstants.geometricTerm(dTotal);
 
-        int rawFreq = trie.getFrequency(node);
-        float fw = KineticaConstants.FREQ_WEIGHT_FLOOR +
-                (1.0f - KineticaConstants.FREQ_WEIGHT_FLOOR) * (rawFreq / 255.0f);
-
-        String word = trie.getWord(node);
-        float bm = 1.0f;
-        if (prevWord != null && bigrams != null && word != null) {
-            bm = 1.0f + bigrams.score(prevWord, word);
-        }
         float bmApplied = KineticaConstants.appliedBoost(bm, geoFit);
         float score = fw * geo * bmApplied * keep;
 

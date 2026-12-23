@@ -642,8 +642,8 @@ public final class MergeAlternatives {
     public static final class Cut {
         public final MultiGlideInputToken head;
         public final long tailStart;
-        private final MultiGlideInputToken src;
-        private final int from;
+        final MultiGlideInputToken src;
+        final int from;
         private final float kw;
 
         Cut(MultiGlideInputToken head, MultiGlideInputToken src, int from, float kw) {

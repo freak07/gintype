@@ -29,9 +29,11 @@ extensions/extension/src/main/
   - Coordinates with bytecode hooks in `MotionEventHandlerManager`, `AbstractGestureMotionEventHandler`, and `BasicMotionEventHandler` to intercept two-finger touchdown (`ACTION_POINTER_DOWN`) before Gboard's chording lock cancels gesture tracking.
   - Extracts exact subpixel key centers, bounds, and `SoftKeyView` labels from Gboard's native geometry field (`Ltjz;` via reflection) with zero static grid guesswork.
   - Draws dual gesture trails using Material You secondary/tertiary accent colors (`multiGlideTrailColor`), distinct from Gboard's primary trail color.
-- **Decoder (`KineticaDtwDecoder.java`, `DtwMatcher.java`, `MergeAlternatives.java`, `ThumbBeam.java`, `KineticaConstants.java`)**:
+- **Decoder (`KineticaDtwDecoder.java`, `DtwMatcher.java`, `MergeAlternatives.java`, `ThumbBeam.java`, `BeamFrontier.java`, `KineticaConstants.java`)**:
   - Continuous DTW path matching & beam search ported from the Kinetica algorithm.
   - Resolves timing ambiguities for near-simultaneous two-finger swipes/taps (`MergeAlternatives`) and combines DTW scores with language probabilities.
+  - **Upstream sync state**: swipe engine synced with Kinetica `v4.0.0` (first ported from `v3.0.1`). Deliberately not ported, because Gboard or another GinType patch covers them or they cannot apply here: swiping through an apostrophe key, tap-only word passes and tap calibration, rare-word tail lists, next-word fading, and IME features (motion effects, kaomoji, backups, Enter behavior). Upstream also nudged many constants by under 1% (`0.9f` -> `0.9001f`) without any measured gain by its own comments; those were left as they were. When re-syncing, diff upstream against `v4.0.0`.
+  - Keep one `KineticaDtwDecoder` per thread: it reuses the cut swipe pieces of a word while its buffer grows. `MultiGlideGeometry` must be replaced, never mutated, once a decoder has seen it.
 - **Dictionaries (`GboardMultiGlideDictionaryManager.java`, `GboardLmReader.java`, `MultiGlideTrie.java`, `MultiGlideBigramTable.java`, `MultiGlideAccentFolder.java`)**:
   - Reads Gboard's native binary dictionaries directly on-device and folds accented characters transparently.
 - **Settings & Diagnostics (`GboardMultiGlideSettings.java`, `GboardMultiGlideTraceLogger.java`)**:

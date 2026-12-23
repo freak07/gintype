@@ -1,3 +1,11 @@
+/*
+ * Contains code ported from Kinetica, a two-thumb gesture keyboard for Android
+ * (https://github.com/EZ-eta/kinetica), up to version 4.0.0.
+ * Copyright (C) 2026 Elia Zanella and the Kinetica contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Ported from Kotlin to Java and modified for GinType. See NOTICE.
+ */
 package dev.srwi.gintype.extension.multiglide;
 
 /**
@@ -124,6 +132,8 @@ public final class KineticaConstants {
     public static final int MAX_EMIT_ATTEMPTS = 4000;
     public static final int STREAM_SEARCH_STEP_BUDGET = 100_000;
     public static final int RESCUE_STEP_BUDGET = 15_000;
+    /** Trie steps between two checks of whether the running decode was superseded. */
+    public static final int SUPERSEDED_POLL_STEPS = 1_024;
 
     public static final float TRANSPOSE_PENALTY = 0.15f;
     public static final long ORDER_AMBIG_MS = 100L;
